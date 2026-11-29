@@ -123,7 +123,9 @@ func (p *Planner) mediaTagsComplete(parsed rules.ParsedMedia) bool {
 // noteIncompleteTags 统计「探测拿到了信息、但 media_tag_order 里的标签仍不全」的文件。
 // 这类缺失不会让整理失败（标签缺席不等于探测失败），但用户需要知道，
 // 否则只能事后自己翻文件名才发现少了编码之类的标签。
-func (p *Planner) noteIncompleteTags(work string, parsed rules.ParsedMedia) {
+// uid 用 groupUIDOf(key)：同名不同年的剧、分散在多个目录的剧都各算一部，
+// 与计划器内部的分组口径一致；title 只用于日志展示。
+func (p *Planner) noteIncompleteTags(uid, title string, parsed rules.ParsedMedia) {
 	if p.prober == nil || p.probeMode == "off" || p.probeUnavailable || len(p.mediaTagOrder) == 0 {
 		return
 	}
@@ -139,12 +141,16 @@ func (p *Planner) noteIncompleteTags(work string, parsed rules.ParsedMedia) {
 	for _, key := range missing {
 		p.incompleteTagFields[key]++
 	}
-	if work = strings.TrimSpace(work); work == "" {
-		work = "(未命名)"
+	if uid = strings.TrimSpace(uid); uid == "" {
+		uid = strings.TrimSpace(title)
 	}
-	if _, seen := p.incompleteTagWorks[work]; !seen {
-		p.incompleteTagWorks[work] = struct{}{}
-		p.probeLog("[探测] %s 标签不全（缺 %s），按现有标签整理", work, strings.Join(missing, "、"))
+	display := strings.TrimSpace(title)
+	if display == "" {
+		display = "(未命名)"
+	}
+	if _, seen := p.incompleteTagWorks[uid]; !seen {
+		p.incompleteTagWorks[uid] = struct{}{}
+		p.probeLog("[探测] %s 标签不全（缺 %s），按现有标签整理", display, strings.Join(missing, "、"))
 	}
 }
 

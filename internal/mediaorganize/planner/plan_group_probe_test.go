@@ -42,18 +42,20 @@ func TestNoteIncompleteTags(t *testing.T) {
 	p := &Planner{prober: &countingProber{}, probeMode: "prefer", mediaTagOrder: fullTagOrder(), log: func(string) {}}
 	partial := completeParsed()
 	partial.VideoCodec = ""
-	p.noteIncompleteTags("Some Show", partial)
-	p.noteIncompleteTags("Some Show", partial)
-	if p.incompleteTagFiles != 2 || len(p.incompleteTagWorks) != 1 {
-		t.Fatalf("统计错误: files=%d works=%d", p.incompleteTagFiles, len(p.incompleteTagWorks))
+	p.noteIncompleteTags("tv|1|Show|Some Show", "Some Show", partial)
+	p.noteIncompleteTags("tv|1|Show|Some Show", "Some Show", partial)
+	// 同名但不同目录算另一部作品。
+	p.noteIncompleteTags("tv|2|Show2|Some Show", "Some Show", partial)
+	if p.incompleteTagFiles != 3 || len(p.incompleteTagWorks) != 2 {
+		t.Fatalf("统计错误: files=%d works=%d（期望 3 / 2）", p.incompleteTagFiles, len(p.incompleteTagWorks))
 	}
-	if p.incompleteTagFields["video_codec"] != 2 {
+	if p.incompleteTagFields["video_codec"] != 3 {
 		t.Fatalf("缺字段计数错误: %v", p.incompleteTagFields)
 	}
 
 	// 标签齐全时不应计数。
-	p.noteIncompleteTags("Some Show", completeParsed())
-	if p.incompleteTagFiles != 2 {
+	p.noteIncompleteTags("tv|1|Show|Some Show", "Some Show", completeParsed())
+	if p.incompleteTagFiles != 3 {
 		t.Fatalf("标签齐全时不应再计数: %d", p.incompleteTagFiles)
 	}
 
@@ -64,21 +66,21 @@ func TestNoteIncompleteTags(t *testing.T) {
 	if !ok || diag == nil {
 		t.Fatalf("诊断缺少 incomplete_tags: %#v", plan.Diagnostics["incomplete_tags"])
 	}
-	if files, _ := diag["files"].(int); files != 2 {
+	if files, _ := diag["files"].(int); files != 3 {
 		t.Fatalf("诊断 files 错误: %#v", diag["files"])
 	}
 
 	// 本机没有 ffprobe 时只是回退文件名，不应把整库标成标签不全。
 	p.probeUnavailable = true
-	p.noteIncompleteTags("Some Show", partial)
-	if p.incompleteTagFiles != 2 {
+	p.noteIncompleteTags("tv|1|Show|Some Show", "Some Show", partial)
+	if p.incompleteTagFiles != 3 {
 		t.Fatalf("探测不可用时应停止统计: %d", p.incompleteTagFiles)
 	}
 	p.probeUnavailable = false
 
 	// 探测关闭时不提示，否则整库都会刷「标签不全」。
 	off := &Planner{probeMode: "off", mediaTagOrder: fullTagOrder()}
-	off.noteIncompleteTags("Some Show", rules.ParsedMedia{Title: "x"})
+	off.noteIncompleteTags("tv|1|Show|Some Show", "Some Show", rules.ParsedMedia{Title: "x"})
 	if off.incompleteTagFiles != 0 {
 		t.Fatal("探测关闭时不应统计")
 	}
