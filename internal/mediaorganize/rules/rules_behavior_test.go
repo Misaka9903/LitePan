@@ -532,6 +532,26 @@ func TestStripReleaseGroupStripsLeadingSeparators(t *testing.T) {
 	}
 }
 
+func TestAudioChannelsNotConfusedByCodecSuffix(t *testing.T) {
+	// "VC-1.8-bit" 里的 1.8 不是声道；真正的声道在 DD 5.1。
+	p := ParseFilenameStrict("Show.S01E01.1080p.SDR.VC-1.8-bit.24fps.DD 5.1.mkv")
+	if p.AudioChannels != "5.1" {
+		t.Fatalf("AudioChannels = %q, want 5.1", p.AudioChannels)
+	}
+	if p.VideoCodec != "VC-1" {
+		t.Fatalf("VideoCodec = %q, want VC-1", p.VideoCodec)
+	}
+	if p.BitDepth != "8-bit" {
+		t.Fatalf("BitDepth = %q, want 8-bit", p.BitDepth)
+	}
+
+	// 没有任何合法声道时保持为空，不能留下 1.8。
+	p = ParseFilenameStrict("Show.S01E01.1080p.VC-1.8-bit.mkv")
+	if p.AudioChannels != "" {
+		t.Fatalf("AudioChannels = %q, want empty", p.AudioChannels)
+	}
+}
+
 func TestNormalizeVideoCodec(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"h264", "H.264"},

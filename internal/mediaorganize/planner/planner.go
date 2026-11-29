@@ -54,6 +54,9 @@ type Planner struct {
 	incompleteTagFiles  int
 	incompleteTagWorks  map[string]struct{}
 	incompleteTagFields map[string]int
+	// probeUnavailable 表示本机没有 ffprobe/ffmpeg：此时回退文件名是常态，
+	// 不能再把缺失的标签算成「标签不全」，否则整库都会被标成需关注。
+	probeUnavailable bool
 	// skipMixedExt 为真时，同一季混用多种媒体扩展名的剧整部跳过。
 	skipMixedExt     bool
 	skipMixedQuality bool

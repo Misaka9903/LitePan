@@ -60,6 +60,10 @@ func parsedFromMap(m map[string]any) ParsedMedia {
 	if len(m) == 0 {
 		return ParsedMedia{}
 	}
+	if raw, ok := m["audio_channels"]; ok {
+		// 只保留标准声道布局：go-fish 会把 "VC-1.8-bit" 里的 1.8 误判成声道。
+		m["audio_channels"] = normalizeChannelLayout(strVal(raw))
+	}
 	out := ParsedMedia{
 		Title:         strVal(m["title"]),
 		ScreenSize:    strVal(m["screen_size"]),
@@ -68,7 +72,7 @@ func parsedFromMap(m map[string]any) ParsedMedia {
 		FrameRate:     strVal(m["frame_rate"]),
 		VideoCodec:    strVal(m["video_codec"]),
 		AudioCodec:    strVal(m["audio_codec"]),
-		AudioChannels: strVal(m["audio_channels"]),
+		AudioChannels: normalizeChannelLayout(strVal(m["audio_channels"])),
 		Source:        strVal(m["source"]),
 		ReleaseGroup:  strVal(m["release_group"]),
 		Edition:       strVal(m["edition"]),

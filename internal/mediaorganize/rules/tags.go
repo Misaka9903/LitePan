@@ -29,7 +29,7 @@ func NormalizeMediaTagValue(key string, value any) any {
 		}
 		return normalizeAudioCodec(fmt.Sprint(value))
 	case "audio_channels":
-		return fmt.Sprint(value)
+		return normalizeChannelLayout(fmt.Sprint(value))
 	case "hdr":
 		return normalizeDynamicRange(fmt.Sprint(value))
 	case "bit_depth":

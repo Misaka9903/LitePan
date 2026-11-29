@@ -68,6 +68,14 @@ func TestNoteIncompleteTags(t *testing.T) {
 		t.Fatalf("诊断 files 错误: %#v", diag["files"])
 	}
 
+	// 本机没有 ffprobe 时只是回退文件名，不应把整库标成标签不全。
+	p.probeUnavailable = true
+	p.noteIncompleteTags("Some Show", partial)
+	if p.incompleteTagFiles != 2 {
+		t.Fatalf("探测不可用时应停止统计: %d", p.incompleteTagFiles)
+	}
+	p.probeUnavailable = false
+
 	// 探测关闭时不提示，否则整库都会刷「标签不全」。
 	off := &Planner{probeMode: "off", mediaTagOrder: fullTagOrder()}
 	off.noteIncompleteTags("Some Show", rules.ParsedMedia{Title: "x"})

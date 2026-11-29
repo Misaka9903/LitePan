@@ -690,7 +690,7 @@ func setParsedField(p *ParsedMedia, key string, value any) {
 	case "audio_codec":
 		p.AudioCodec = s
 	case "audio_channels":
-		p.AudioChannels = s
+		p.AudioChannels = normalizeChannelLayout(s)
 	case "source":
 		p.Source = s
 	}

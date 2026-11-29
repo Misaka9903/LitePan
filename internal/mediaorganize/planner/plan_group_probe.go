@@ -48,6 +48,9 @@ func (p *Planner) applyMediaProbe(parsed rules.ParsedMedia, key groupKey, entry 
 	elapsed := time.Since(started)
 
 	if failure != nil || len(tags) == 0 {
+		if failure != nil && failure.Reason == mediaprobe.ReasonProbeUnavailable {
+			p.probeUnavailable = true
+		}
 		// 失败要留痕：fill 模式会静默回退文件名，用户否则完全无感。
 		if p.firstProbeLog(bucket) {
 			if failure != nil {
@@ -121,7 +124,7 @@ func (p *Planner) mediaTagsComplete(parsed rules.ParsedMedia) bool {
 // 这类缺失不会让整理失败（标签缺席不等于探测失败），但用户需要知道，
 // 否则只能事后自己翻文件名才发现少了编码之类的标签。
 func (p *Planner) noteIncompleteTags(work string, parsed rules.ParsedMedia) {
-	if p.prober == nil || p.probeMode == "off" || len(p.mediaTagOrder) == 0 {
+	if p.prober == nil || p.probeMode == "off" || p.probeUnavailable || len(p.mediaTagOrder) == 0 {
 		return
 	}
 	missing := incompleteTagKeys(parsed, p.mediaTagOrder)

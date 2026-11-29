@@ -26,6 +26,16 @@ var validChannelLayouts = map[string]struct{}{
 	"1.0": {}, "2.0": {}, "2.1": {}, "4.0": {}, "5.0": {}, "5.1": {}, "6.1": {}, "7.0": {}, "7.1": {},
 }
 
+// normalizeChannelLayout 只保留标准声道布局，其它一律视为「没解析到」。
+// go-fish 对 "VC-1.8-bit" 这类相邻标签会吐出 1.8，必须在入口挡掉。
+func normalizeChannelLayout(value string) string {
+	v := strings.TrimSpace(value)
+	if _, ok := validChannelLayouts[v]; !ok {
+		return ""
+	}
+	return v
+}
+
 func EnrichMediaTagsFromFilename(name string, m map[string]any) {
 	if m == nil {
 		return
