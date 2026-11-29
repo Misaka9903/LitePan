@@ -338,6 +338,14 @@ func judgeDir(path, dirID string, files []Node, required []string, exts map[stri
 		b.Mixed = len(sigs) > 1
 		if len(b.Missing) > 0 {
 			sort.Strings(b.Missing)
+			// 样本改为缺标签的那一集：否则列表里显示的名字可能是齐全的 S01E01，
+			// 与同一行「缺 xxx」的统计自相矛盾。
+			for i, tags := range tagMaps {
+				if hasAnyTagMissing(tags, b.Missing) {
+					b.Sample = scored[i].Name
+					break
+				}
+			}
 		}
 		out = append(out, b)
 	}
@@ -348,6 +356,16 @@ func parseTags(name string) map[string]any {
 	m := map[string]any{}
 	rules.EnrichMediaTagsFromFilename(name, m)
 	return m
+}
+
+// hasAnyTagMissing 判断这一组标签里是否缺了 keys 中的任意一项。
+func hasAnyTagMissing(tags map[string]any, keys []string) bool {
+	for _, key := range keys {
+		if !hasTag(tags, key) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasTag(tags map[string]any, key string) bool {

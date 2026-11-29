@@ -355,7 +355,10 @@ function seasonCount(group: MediaAuditGroup) {
 }
 
 function sampleOf(group: MediaAuditGroup) {
-  return group.seasons[0]?.sample ?? "";
+  // 有缺失的季优先：整部剧一行时，展示的名字要能代表问题所在，
+  // 否则会看到「样本齐全、统计却缺」的矛盾。
+  const bad = (group.seasons ?? []).find((s) => (s.missing?.length ?? 0) > 0);
+  return bad?.sample ?? group.seasons?.[0]?.sample ?? "";
 }
 
 function openMovePicker() {

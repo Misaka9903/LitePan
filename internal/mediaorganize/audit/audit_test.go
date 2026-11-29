@@ -79,6 +79,42 @@ func TestRunMissingKeys(t *testing.T) {
 	}
 }
 
+func TestMissingSamplePointsToBadFile(t *testing.T) {
+	// 一整季里只有一集缺编码：样本要指向那一集，而不是排在最前的齐全文件。
+	root := dir("根", "root",
+		dir("样本剧 (2020)", "g",
+			dir("Season 01", "g1",
+				file("样本剧 (2020) S01E01 [1080p H.264 AAC].mkv", 10),
+				file("样本剧 (2020) S01E02 [1080p H.264 AAC].mkv", 10),
+				file("样本剧 (2020) S01E03 [1080p AAC].mkv", 10),
+			),
+		),
+	)
+	rep := Run(root, Options{Required: []string{"screen_size", "video_codec", "audio_codec"}})
+	g := find(t, rep, "样本剧 (2020)")
+	if len(g.Buckets) != 1 {
+		t.Fatalf("桶数 = %d", len(g.Buckets))
+	}
+	if !strings.Contains(g.Buckets[0].Sample, "S01E03") {
+		t.Fatalf("样本 = %q, 期望指向缺编码的 S01E03", g.Buckets[0].Sample)
+	}
+
+	// 全季齐全时保持原样（第一个文件）。
+	root2 := dir("根", "root",
+		dir("齐剧 (2021)", "h",
+			dir("Season 01", "h1",
+				file("齐剧 (2021) S01E01 [1080p H.264 AAC].mkv", 10),
+				file("齐剧 (2021) S01E02 [1080p H.264 AAC].mkv", 10),
+			),
+		),
+	)
+	rep2 := Run(root2, Options{Required: []string{"screen_size", "video_codec", "audio_codec"}})
+	g2 := find(t, rep2, "齐剧 (2021)")
+	if !strings.Contains(g2.Buckets[0].Sample, "S01E01") {
+		t.Fatalf("齐全时样本 = %q, 期望 S01E01", g2.Buckets[0].Sample)
+	}
+}
+
 func TestRunShowRollupAnySeasonBad(t *testing.T) {
 	root := dir("韩剧", "root",
 		dir("两季剧 (2017)", "s",
