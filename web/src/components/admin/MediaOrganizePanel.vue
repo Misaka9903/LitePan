@@ -421,6 +421,30 @@ const PROBE_REASON_LABELS: Record<string, string> = {
   probe_failed: "原因未知",
 };
 
+const MEDIA_TAG_FIELD_LABELS: Record<string, string> = {
+  screen_size: "分辨率",
+  hdr: "动态范围",
+  bit_depth: "色深",
+  frame_rate: "帧率",
+  video_codec: "视频编码",
+  audio_codec: "音轨编码",
+  audio_channels: "声道",
+};
+
+function formatIncompleteTags(result: { incomplete_tags_files?: number; incomplete_tags_works?: number; incomplete_tags_by_field?: Record<string, number> }): string {
+  const files = Number(result.incomplete_tags_files || 0);
+  if (files <= 0) return "";
+  const works = Number(result.incomplete_tags_works || 0);
+  let note = works > 0 ? `，标签不全 ${files} 个文件 / ${works} 部作品` : `，标签不全 ${files} 个文件`;
+  const byField = result.incomplete_tags_by_field || {};
+  const parts = Object.keys(byField)
+    .sort()
+    .filter((key) => Number(byField[key]) > 0)
+    .map((key) => `缺${MEDIA_TAG_FIELD_LABELS[key] || key} ${byField[key]}`);
+  if (parts.length > 0) note += `：${parts.join("、")}`;
+  return note;
+}
+
 function formatProbeReasons(counts?: Record<string, { files?: number; works?: number }>): string {
   if (!counts) return "";
   const items = Object.entries(counts)
@@ -445,6 +469,7 @@ function statusText(task: MediaOrganizeTask): string {
   if (task.last_run_result?.stopped) return "已停止";
   if (task.last_run_result && (task.last_run_result.failed || 0) > 0) return "有失败";
   if ((task.last_run_result?.abnormal_skipped || 0) > 0) return "已完成，需关注";
+  if ((task.last_run_result?.incomplete_tags_files || 0) > 0) return "已完成，需关注";
   if (task.last_run_result) return "已完成";
   return "未执行";
 }
@@ -465,14 +490,16 @@ function statusTitle(task: MediaOrganizeTask): string {
     ? (probeWorks > 0 ? `，其中探测失败 ${probeSkipped} 个文件 / ${probeWorks} 部作品` : `，其中探测失败 ${probeSkipped} 个文件`)
     : "";
   if (probeNote && probeDetail) probeNote += `：${probeDetail}`;
-  return `总数 ${result.total || 0}，改名 ${result.renamed || 0}，移动 ${result.moved || 0}，跳过 ${result.skipped || 0}（无需处理 ${result.normal_skipped || 0} / 需关注 ${result.abnormal_skipped || 0}${probeNote}），失败 ${result.failed || 0}，未执行 ${result.pending || 0}`;
+  const incompleteNote = formatIncompleteTags(result);
+  return `总数 ${result.total || 0}，改名 ${result.renamed || 0}，移动 ${result.moved || 0}，跳过 ${result.skipped || 0}（无需处理 ${result.normal_skipped || 0} / 需关注 ${result.abnormal_skipped || 0}${probeNote}），失败 ${result.failed || 0}，未执行 ${result.pending || 0}${incompleteNote}`;
 }
 
 function resultSummary(task: MediaOrganizeTask): string {
   const r = task.last_run_result;
   if (!r) return "";
   return `${r.total || 0} 项 · 改${r.renamed || 0} · 移${r.moved || 0} · 失${r.failed || 0}` +
-    ((r.abnormal_skipped || 0) > 0 ? ` · 需关注 ${r.abnormal_skipped}` : "");
+    ((r.abnormal_skipped || 0) > 0 ? ` · 需关注 ${r.abnormal_skipped}` : "") +
+    ((r.incomplete_tags_files || 0) > 0 ? ` · 标签不全 ${r.incomplete_tags_files}` : "");
 }
 
 function hasActiveTasks(): boolean {

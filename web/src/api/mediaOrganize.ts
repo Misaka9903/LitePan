@@ -42,6 +42,9 @@ export interface MediaOrganizeRunResult {
   probe_skipped?: number;
   probe_skipped_works?: number;
   probe_skipped_by_reason?: Record<string, MediaOrganizeProbeReasonCount>;
+  incomplete_tags_files?: number;
+  incomplete_tags_works?: number;
+  incomplete_tags_by_field?: Record<string, number>;
   failed?: number;
   pending?: number;
   stopped?: boolean;

@@ -332,6 +332,7 @@ func (p *Planner) planGroupWithMatch(
 			}
 		}
 		parsedForTag = p.applyMediaProbe(parsedForTag, key, entry, currentSeason)
+		p.noteIncompleteTags(key.title, parsedForTag)
 		mediaInfoTag := rules.BuildMediaInfoTags(parsedForTag, p.mediaTagOrder)
 
 		fileInfo := rules.ParsedMedia{

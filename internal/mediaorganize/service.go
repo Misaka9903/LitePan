@@ -950,19 +950,38 @@ func summarizePlan(plan *Plan, aborted bool) map[string]any {
 			"works": len(probeReasonWorks[code]),
 		}
 	}
+	incompleteTagFiles, incompleteTagWorks := 0, 0
+	incompleteTagByField := map[string]any{}
+	if diag, ok := plan.Diagnostics["incomplete_tags"].(map[string]any); ok {
+		incompleteTagFiles = intFromAny(diag["files"], 0)
+		incompleteTagWorks = intFromAny(diag["works"], 0)
+		switch m := diag["by_field"].(type) {
+		case map[string]int:
+			for key, count := range m {
+				incompleteTagByField[key] = count
+			}
+		case map[string]any:
+			for key, count := range m {
+				incompleteTagByField[key] = intFromAny(count, 0)
+			}
+		}
+	}
 	return map[string]any{
-		"total":                   total,
-		"renamed":                 renamed,
-		"moved":                   moved,
-		"skipped":                 skipped,
-		"normal_skipped":          normalSkipped,
-		"abnormal_skipped":        skipped - normalSkipped,
-		"probe_skipped":           probeSkipped,
-		"probe_skipped_works":     len(probeWorks),
-		"probe_skipped_by_reason": probeReasonCounts,
-		"failed":                  failed,
-		"pending":                 pending,
-		"stopped":                 aborted,
+		"total":                    total,
+		"renamed":                  renamed,
+		"moved":                    moved,
+		"skipped":                  skipped,
+		"normal_skipped":           normalSkipped,
+		"abnormal_skipped":         skipped - normalSkipped,
+		"probe_skipped":            probeSkipped,
+		"probe_skipped_works":      len(probeWorks),
+		"probe_skipped_by_reason":  probeReasonCounts,
+		"incomplete_tags_files":    incompleteTagFiles,
+		"incomplete_tags_works":    incompleteTagWorks,
+		"incomplete_tags_by_field": incompleteTagByField,
+		"failed":                   failed,
+		"pending":                  pending,
+		"stopped":                  aborted,
 	}
 }
 
@@ -990,10 +1009,53 @@ func formatSummaryZh(summary map[string]any) string {
 		n("total"), n("renamed")+n("moved"), n("renamed"), n("moved"),
 		n("skipped"), n("normal_skipped"), n("abnormal_skipped"), probeNote, n("failed"), n("pending"),
 	)
+	if files := n("incomplete_tags_files"); files > 0 {
+		if works := n("incomplete_tags_works"); works > 0 {
+			line += fmt.Sprintf("；标签不全 %d 个文件 / %d 部作品", files, works)
+		} else {
+			line += fmt.Sprintf("；标签不全 %d 个文件", files)
+		}
+		if detail := incompleteTagDetail(summary["incomplete_tags_by_field"]); detail != "" {
+			line += "：" + detail
+		}
+	}
 	if stopped, _ := summary["stopped"].(bool); stopped {
 		line += "（已中止）"
 	}
 	return line
+}
+
+// mediaTagFieldLabels 是摘要里用的中文标签名，与 media_tag_order 的键一一对应。
+var mediaTagFieldLabels = map[string]string{
+	"screen_size":    "分辨率",
+	"hdr":            "动态范围",
+	"bit_depth":      "色深",
+	"frame_rate":     "帧率",
+	"video_codec":    "视频编码",
+	"audio_codec":    "音轨编码",
+	"audio_channels": "声道",
+}
+
+// incompleteTagDetail 把 {video_codec: 22} 渲染成「缺视频编码 22」。
+func incompleteTagDetail(raw any) string {
+	counts, ok := raw.(map[string]any)
+	if !ok || len(counts) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(counts))
+	for key := range counts {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		label := mediaTagFieldLabels[key]
+		if label == "" {
+			label = key
+		}
+		parts = append(parts, fmt.Sprintf("缺%s %d", label, intFromAny(counts[key], 0)))
+	}
+	return strings.Join(parts, "、")
 }
 
 // probeReasonDetail 把按原因分桶的探测失败渲染成「文件结构异常 16 个文件 / 1 部作品」。

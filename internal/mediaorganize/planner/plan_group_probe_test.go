@@ -37,6 +37,45 @@ func completeParsed() rules.ParsedMedia {
 	}
 }
 
+func TestNoteIncompleteTags(t *testing.T) {
+	// 探测开启：缺 video_codec 要计数，但同一部作品只记一次作品数。
+	p := &Planner{prober: &countingProber{}, probeMode: "prefer", mediaTagOrder: fullTagOrder(), log: func(string) {}}
+	partial := completeParsed()
+	partial.VideoCodec = ""
+	p.noteIncompleteTags("Some Show", partial)
+	p.noteIncompleteTags("Some Show", partial)
+	if p.incompleteTagFiles != 2 || len(p.incompleteTagWorks) != 1 {
+		t.Fatalf("统计错误: files=%d works=%d", p.incompleteTagFiles, len(p.incompleteTagWorks))
+	}
+	if p.incompleteTagFields["video_codec"] != 2 {
+		t.Fatalf("缺字段计数错误: %v", p.incompleteTagFields)
+	}
+
+	// 标签齐全时不应计数。
+	p.noteIncompleteTags("Some Show", completeParsed())
+	if p.incompleteTagFiles != 2 {
+		t.Fatalf("标签齐全时不应再计数: %d", p.incompleteTagFiles)
+	}
+
+	// 诊断要带上汇总，供任务结果展示。
+	p.diagnostics = map[string]any{}
+	plan := p.finalize()
+	diag, ok := plan.Diagnostics["incomplete_tags"].(map[string]any)
+	if !ok || diag == nil {
+		t.Fatalf("诊断缺少 incomplete_tags: %#v", plan.Diagnostics["incomplete_tags"])
+	}
+	if files, _ := diag["files"].(int); files != 2 {
+		t.Fatalf("诊断 files 错误: %#v", diag["files"])
+	}
+
+	// 探测关闭时不提示，否则整库都会刷「标签不全」。
+	off := &Planner{probeMode: "off", mediaTagOrder: fullTagOrder()}
+	off.noteIncompleteTags("Some Show", rules.ParsedMedia{Title: "x"})
+	if off.incompleteTagFiles != 0 {
+		t.Fatal("探测关闭时不应统计")
+	}
+}
+
 func TestMediaTagsComplete(t *testing.T) {
 	p := &Planner{mediaTagOrder: fullTagOrder()}
 	if !p.mediaTagsComplete(completeParsed()) {

@@ -117,6 +117,47 @@ func (p *Planner) mediaTagsComplete(parsed rules.ParsedMedia) bool {
 	return true
 }
 
+// noteIncompleteTags 统计「探测拿到了信息、但 media_tag_order 里的标签仍不全」的文件。
+// 这类缺失不会让整理失败（标签缺席不等于探测失败），但用户需要知道，
+// 否则只能事后自己翻文件名才发现少了编码之类的标签。
+func (p *Planner) noteIncompleteTags(work string, parsed rules.ParsedMedia) {
+	if p.prober == nil || p.probeMode == "off" || len(p.mediaTagOrder) == 0 {
+		return
+	}
+	missing := incompleteTagKeys(parsed, p.mediaTagOrder)
+	if len(missing) == 0 {
+		return
+	}
+	if p.incompleteTagWorks == nil {
+		p.incompleteTagWorks = make(map[string]struct{})
+		p.incompleteTagFields = make(map[string]int, len(missing))
+	}
+	p.incompleteTagFiles++
+	for _, key := range missing {
+		p.incompleteTagFields[key]++
+	}
+	if work = strings.TrimSpace(work); work == "" {
+		work = "(未命名)"
+	}
+	if _, seen := p.incompleteTagWorks[work]; !seen {
+		p.incompleteTagWorks[work] = struct{}{}
+		p.probeLog("[探测] %s 标签不全（缺 %s），按现有标签整理", work, strings.Join(missing, "、"))
+	}
+}
+
+// incompleteTagKeys 按用户配置的顺序列出缺失的标签键。
+func incompleteTagKeys(parsed rules.ParsedMedia, order []string) []string {
+	m := parsed.ToMap()
+	out := make([]string, 0, len(order))
+	for _, key := range order {
+		value, ok := m[key]
+		if !ok || value == nil || strings.TrimSpace(fmt.Sprint(value)) == "" {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
 // probeRetryLimit 每个桶最多尝试的文件数：首次 + 换一个文件重试一次。
 const probeRetryLimit = 2
 

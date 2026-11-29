@@ -50,6 +50,10 @@ type Planner struct {
 	alignMediaTags bool
 	prober         MediaProber
 	probeMode      string
+	// 探测成功但标签仍不全的文件，仅在诊断里提示，不影响整理结果。
+	incompleteTagFiles  int
+	incompleteTagWorks  map[string]struct{}
+	incompleteTagFields map[string]int
 	// skipMixedExt 为真时，同一季混用多种媒体扩展名的剧整部跳过。
 	skipMixedExt     bool
 	skipMixedQuality bool
@@ -303,6 +307,19 @@ func (p *Planner) finalize() *moplan.Plan {
 		} else {
 			p.diagnostics["scan_failed"] = []map[string]any{}
 		}
+	}
+	if p.diagnostics != nil && p.incompleteTagFiles > 0 {
+		byField := make(map[string]int, len(p.incompleteTagFields))
+		for key, count := range p.incompleteTagFields {
+			byField[key] = count
+		}
+		p.diagnostics["incomplete_tags"] = map[string]any{
+			"files":    p.incompleteTagFiles,
+			"works":    len(p.incompleteTagWorks),
+			"by_field": byField,
+		}
+		p.logLine(fmt.Sprintf("[计划] 有 %d 个文件（%d 部作品）媒体标签不全，已按现有标签整理",
+			p.incompleteTagFiles, len(p.incompleteTagWorks)))
 	}
 	if len(p.actions) == 0 && len(p.skippedItems) == 0 && len(p.scanFailures) == 0 {
 		p.log(fmt.Sprintf("[计划] 已扫描 %d 个目录，未发现可整理的媒体文件（请确认目标目录选对了、且里面确实有视频文件）", p.scannedDirs))
