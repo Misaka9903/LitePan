@@ -66,8 +66,18 @@ type Bucket struct {
 	MissingFiles map[string]int `json:"missing_files"`
 	// Mixed 桶内文件签名不一致（例如混了 2160p 与 1080p）。
 	Mixed bool `json:"mixed"`
+	// Variants 仅在 Mixed 时填充：每种标签组合各有多少集、代表文件是哪个。
+	Variants []Variant `json:"variants,omitempty"`
 	// MixedExt 该目录里存在其它媒体扩展名（例如一季里混了 mkv 与 mp4）。
 	MixedExt bool `json:"mixed_ext"`
+}
+
+// Variant 是同季里的一种标签组合，用来解释「签名不一致」具体差在哪。
+type Variant struct {
+	// Label 是可读的规格串，例如 "2160p.H.265.DDP 5.1"（与文件名的写法一致）。
+	Label  string `json:"label"`
+	Files  int    `json:"files"`
+	Sample string `json:"sample"`
 }
 
 // Group 是归集单位：一部剧（Unit=show）或一季目录（Unit=season）。
@@ -316,11 +326,13 @@ func judgeDir(path, dirID string, files []Node, required []string, exts map[stri
 		}
 		sigCount := map[string]int{}
 		sigFirst := map[string]string{}
+		sigTags := map[string]map[string]any{}
 		for i, tags := range tagMaps {
 			sig := signature(tags, required)
 			sigCount[sig]++
 			if _, ok := sigFirst[sig]; !ok {
 				sigFirst[sig] = scored[i].Name
+				sigTags[sig] = tags
 			}
 		}
 		for _, k := range required {
@@ -351,7 +363,24 @@ func judgeDir(path, dirID string, files []Node, required []string, exts map[stri
 					break
 				}
 			}
-		} else if b.Mixed {
+		}
+		if b.Mixed {
+			b.Variants = make([]Variant, 0, len(sigCount))
+			for sig, count := range sigCount {
+				b.Variants = append(b.Variants, Variant{
+					Label:  variantLabel(sigTags[sig], required),
+					Files:  count,
+					Sample: sigFirst[sig],
+				})
+			}
+			sort.Slice(b.Variants, func(i, j int) bool {
+				if b.Variants[i].Files != b.Variants[j].Files {
+					return b.Variants[i].Files > b.Variants[j].Files
+				}
+				return b.Variants[i].Label < b.Variants[j].Label
+			})
+		}
+		if len(b.Missing) == 0 && b.Mixed {
 			// 混规格时样本指向「少数派」：数量最少的那种签名，
 			// 并列时取字典序最小的，保证结果稳定。
 			rarest, rarestCount := "", 0
@@ -391,6 +420,30 @@ func hasTag(tags map[string]any, key string) bool {
 		return false
 	}
 	return strings.TrimSpace(fmt.Sprint(v)) != ""
+}
+
+// variantLabel 把一组标签拼成与文件名一致的规格串（"2160p.H.265.DDP 5.1"）。
+// 声道并入前一段音轨编码，空值跳过。
+func variantLabel(tags map[string]any, required []string) string {
+	parts := make([]string, 0, len(required))
+	for _, key := range required {
+		if !hasTag(tags, key) {
+			continue
+		}
+		value := strings.TrimSpace(fmt.Sprint(tags[key]))
+		if value == "" {
+			continue
+		}
+		if key == "audio_channels" && len(parts) > 0 {
+			parts[len(parts)-1] += " " + value
+			continue
+		}
+		parts = append(parts, value)
+	}
+	if len(parts) == 0 {
+		return "(无标签)"
+	}
+	return strings.Join(parts, ".")
 }
 
 func signature(tags map[string]any, required []string) string {
@@ -513,7 +566,7 @@ func containsKey(list []string, k string) bool {
 // WriteCSV 把报告写成 CSV，一行一个桶。
 func (r Report) WriteCSV(w io.Writer) error {
 	cw := csv.NewWriter(w)
-	header := []string{"分组", "分组路径", "所在目录", "扩展名", "样本文件", "文件数", "体积", "缺失", "缺失集数", "混合", "扩展名不一致",
+	header := []string{"分组", "分组路径", "所在目录", "扩展名", "样本文件", "文件数", "体积", "缺失", "缺失集数", "混合", "规格分布", "扩展名不一致",
 		"TMDB", "匹配", "缺失季", "缺失集", "多余集", "缺续集"}
 	if err := cw.Write(header); err != nil {
 		return err
@@ -531,6 +584,7 @@ func (r Report) WriteCSV(w io.Writer) error {
 				strings.Join(b.Missing, "+"),
 				missingDetailText(b),
 				boolText(b.Mixed),
+				variantsText(b),
 				boolText(b.MixedExt),
 				tmdbText(g),
 				matchText(g),
@@ -546,6 +600,18 @@ func (r Report) WriteCSV(w io.Writer) error {
 	}
 	cw.Flush()
 	return cw.Error()
+}
+
+// variantsText 把混装分布渲染成「2160p.H.265 21 集 / 1080p.H.265 1 集」。
+func variantsText(b Bucket) string {
+	if len(b.Variants) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(b.Variants))
+	for _, v := range b.Variants {
+		parts = append(parts, fmt.Sprintf("%s %d 集", v.Label, v.Files))
+	}
+	return strings.Join(parts, " / ")
 }
 
 func boolText(b bool) string {

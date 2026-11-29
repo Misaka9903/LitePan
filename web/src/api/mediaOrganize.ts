@@ -345,6 +345,8 @@ export interface MediaAuditSeason {
   files: number;
   bytes: number;
   missing: string[];
+  /** 混规格时每种标签组合的分布（签名不一致才出现） */
+  variants?: { label: string; files: number; sample: string }[];
   /** 参与标签判定的集数（特典已排除） */
   total?: number;
   /** 每项缺了多少集 */

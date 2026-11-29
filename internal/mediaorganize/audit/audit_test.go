@@ -135,6 +135,20 @@ func TestMixedSamplePointsToMinority(t *testing.T) {
 	if !strings.Contains(g.Buckets[0].Sample, "S01E04") {
 		t.Fatalf("样本 = %q, 期望指向少数派 S01E04", g.Buckets[0].Sample)
 	}
+	// 规格分布：按集数降序，主流 2160p 3 集在前，少数 1080p 1 集在后。
+	vs := g.Buckets[0].Variants
+	if len(vs) != 2 {
+		t.Fatalf("规格分布项数 = %d, 期望 2: %#v", len(vs), vs)
+	}
+	if vs[0].Files != 3 || !strings.Contains(vs[0].Label, "2160p") {
+		t.Fatalf("第一项 = %#v, 期望 2160p 3 集", vs[0])
+	}
+	if vs[1].Files != 1 || !strings.Contains(vs[1].Label, "1080p") {
+		t.Fatalf("第二项 = %#v, 期望 1080p 1 集", vs[1])
+	}
+	if vs[1].Label != "1080p.H.265.DDP 5.1" {
+		t.Fatalf("规格串 = %q, 期望 1080p.H.265.DDP 5.1", vs[1].Label)
+	}
 }
 
 func TestRunShowRollupAnySeasonBad(t *testing.T) {

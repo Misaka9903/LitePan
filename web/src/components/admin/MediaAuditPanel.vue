@@ -354,6 +354,31 @@ function seasonCount(group: MediaAuditGroup) {
   return group.seasons.length;
 }
 
+function groupVariants(group: MediaAuditGroup): [string, number][] {
+  const acc = new Map<string, number>();
+  for (const s of group.seasons ?? []) {
+    for (const v of s.variants ?? []) {
+      acc.set(v.label, (acc.get(v.label) ?? 0) + v.files);
+    }
+  }
+  return [...acc.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+/** 混规格的完整分布：「2160p.H.265 21 集 / 1080p.H.265 1 集」 */
+function mixedHint(group: MediaAuditGroup): string {
+  const items = groupVariants(group);
+  if (items.length === 0) return "同季签名不一致";
+  return items.map(([label, files]) => `${label} ${files} 集`).join(" / ");
+}
+
+/** 只用最少见的那一种做行内摘要，完整分布放 tooltip */
+function mixSummary(group: MediaAuditGroup): string {
+  const items = groupVariants(group);
+  if (items.length < 2) return "";
+  const [label, files] = items[items.length - 1];
+  return `${label} ${files} 集`;
+}
+
 function sampleOf(group: MediaAuditGroup) {
   // 有缺失的季优先：整部剧一行时，展示的名字要能代表问题所在，
   // 否则会看到「样本齐全、统计却缺」的矛盾。
@@ -676,7 +701,9 @@ onMounted(async () => {
             </td>
             <td>
               <div class="audit-name" :title="group.path">{{ group.name }}</div>
-              <div v-if="group.mixed" class="audit-sub">同季签名不一致</div>
+              <div v-if="group.mixed" class="audit-sub" :title="mixedHint(group)">
+                同季签名不一致<template v-if="mixSummary(group)">（{{ mixSummary(group) }}）</template>
+              </div>
             </td>
             <td class="audit-table__season-col">{{ seasonCount(group) }}</td>
             <td class="audit-sample" :title="sampleOf(group)">{{ sampleOf(group) }}</td>
