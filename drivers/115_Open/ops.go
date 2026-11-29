@@ -3,7 +3,11 @@ package pan115open
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -161,7 +165,40 @@ func (d *Driver) DeleteFiles(ctx context.Context, fileIDs []string) error {
 
 func (d *Driver) trashFiles(ctx context.Context, ids []string) error {
 	form := urlValues(map[string]string{"file_ids": joinIDs(ids)})
-	return d.apiCall(ctx, http.MethodPost, pathDelete, nil, form, nil)
+	err := d.apiCall(ctx, http.MethodPost, pathDelete, nil, form, nil)
+	if err == nil || ctx.Err() != nil || !retryableNetError(err) {
+		return err
+	}
+	// 115 偶尔把删除请求挂到超时（服务端排队或瞬时抖动）。删除是幂等的，
+	// 隔一秒重试一次；仍失败则返回首次错误，保留原始原因。
+	time.Sleep(time.Second)
+	if ctx.Err() != nil {
+		return err
+	}
+	if retryErr := d.apiCall(ctx, http.MethodPost, pathDelete, nil, form, nil); retryErr == nil {
+		return nil
+	}
+	return err
+}
+
+// retryableNetError 只对「重试一次可能就好了」的网络错误返回 true：
+// 超时、连接失败/重置、读到一半断开。业务错误（HTTP 4xx/5xx、115 返回错误码）不重试。
+func retryableNetError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return true
+	}
+	var ne net.Error
+	if errors.As(err, &ne) {
+		return true
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 func (d *Driver) permanentDelete(ctx context.Context, ids []string) error {
