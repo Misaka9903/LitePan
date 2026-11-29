@@ -220,11 +220,34 @@ func TestToAuditGroupSerializesEmptySlices(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
+	_ = out
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
 	got := string(out)
 	if !strings.Contains(got, `"missing":[]`) {
 		t.Fatalf("missing 应为空数组, 实际 %s", got)
 	}
 	if !strings.Contains(got, `"seasons":[]`) {
 		t.Fatalf("seasons 应为空数组, 实际 %s", got)
+	}
+
+	// variants 必须透传到 DTO，否则前端拿不到混规格明细。
+	withVariants := toAuditGroup(audit.Group{
+		ID: "s2", Name: "混规格剧",
+		Buckets: []audit.Bucket{{
+			DirPath: "Season 01", Ext: ".mkv", Sample: "a.S01E01.mkv", Files: 3,
+			Mixed: true,
+			Variants: []audit.Variant{
+				{Label: "2160p.H.265", Files: 2, Sample: "a.S01E01.mkv"},
+				{Label: "1080p.H.265", Files: 1, Sample: "a.S01E03.mkv"},
+			},
+		}},
+	})
+	if len(withVariants.Seasons) != 1 || len(withVariants.Seasons[0].Variants) != 2 {
+		t.Fatalf("variants 未透传: %#v", withVariants.Seasons)
+	}
+	if withVariants.Seasons[0].Variants[1].Label != "1080p.H.265" {
+		t.Fatalf("variants 内容错误: %#v", withVariants.Seasons[0].Variants)
 	}
 }

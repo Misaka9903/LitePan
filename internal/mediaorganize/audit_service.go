@@ -92,6 +92,8 @@ type AuditSeason struct {
 	Total        int            `json:"total"`
 	MissingFiles map[string]int `json:"missing_files,omitempty"`
 	Mixed        bool           `json:"mixed"`
+	// Variants 混规格时每种标签组合的分布（签名不一致才出现）。
+	Variants []audit.Variant `json:"variants,omitempty"`
 }
 
 // AuditSeasonStatus 是一季的季集比对结果。
@@ -627,6 +629,7 @@ func toAuditGroup(g audit.Group) AuditGroup {
 			Total:        b.Total,
 			MissingFiles: b.MissingFiles,
 			Mixed:        b.Mixed,
+			Variants:     b.Variants,
 		})
 	}
 	if out.Seasons == nil {

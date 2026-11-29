@@ -2,6 +2,7 @@ package audit
 
 import (
 	"bytes"
+	"encoding/csv"
 	"strings"
 	"testing"
 )
@@ -284,6 +285,46 @@ func TestWriteCSV(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("CSV 缺少 %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestWriteCSVVariantsColumn(t *testing.T) {
+	root := dir("根", "root",
+		dir("混规格剧 (2018)", "m",
+			dir("Season 01", "m1",
+				file("混规格剧 (2018) S01E01 [2160p H.265 DDP 5.1].mkv", 10),
+				file("混规格剧 (2018) S01E02 [2160p H.265 DDP 5.1].mkv", 10),
+				file("混规格剧 (2018) S01E03 [1080p H.265 DDP 5.1].mkv", 10),
+			),
+		),
+	)
+	rep := Run(root, Options{Required: []string{"screen_size", "video_codec", "audio_codec", "audio_channels"}})
+	var buf bytes.Buffer
+	if err := rep.WriteCSV(&buf); err != nil {
+		t.Fatalf("WriteCSV: %v", err)
+	}
+	rows, err := csv.NewReader(strings.NewReader(buf.String())).ReadAll()
+	if err != nil {
+		t.Fatalf("解析 CSV 失败: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("行数 = %d, 期望 2（表头 + 1 行）", len(rows))
+	}
+	if len(rows[0]) != len(rows[1]) {
+		t.Fatalf("列数不一致: header=%d row=%d", len(rows[0]), len(rows[1]))
+	}
+	col := -1
+	for i, name := range rows[0] {
+		if name == "规格分布" {
+			col = i
+		}
+	}
+	if col < 0 {
+		t.Fatalf("CSV 缺少「规格分布」列: %v", rows[0])
+	}
+	want := "2160p.H.265.DDP 5.1 2 集 / 1080p.H.265.DDP 5.1 1 集"
+	if rows[1][col] != want {
+		t.Fatalf("规格分布 = %q, 期望 %q", rows[1][col], want)
 	}
 }
 
