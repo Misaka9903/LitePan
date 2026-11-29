@@ -78,7 +78,7 @@ type sourceToken struct {
 }
 
 // cacheSchemaVersion 变更标签字段集合时递增，旧缓存自动失效。
-const cacheSchemaVersion = 2
+const cacheSchemaVersion = 3
 
 type cacheEntry struct {
 	Version int               `json:"version,omitempty"`

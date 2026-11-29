@@ -24,6 +24,12 @@ const jsonSDR = `{"streams":[
  {"codec_type":"audio","codec_name":"aac","channels":2,"channel_layout":"stereo","disposition":{"default":1}}
 ]}`
 
+const jsonVC1 = `{"streams":[
+ {"codec_type":"video","codec_name":"vc1","profile":"Advanced","width":1920,"height":1080,"pix_fmt":"yuv420p","avg_frame_rate":"24000/1001","r_frame_rate":"24000/1001","color_transfer":"bt709"},
+ {"codec_type":"audio","codec_name":"ac3","channels":6,"channel_layout":"5.1(side)","disposition":{"default":1}},
+ {"codec_type":"video","codec_name":"mjpeg","width":640,"height":360,"disposition":{"attached_pic":1}}
+]}`
+
 func TestParseJSON(t *testing.T) {
 	cases := []struct {
 		name string
@@ -53,6 +59,12 @@ func TestParseJSON(t *testing.T) {
 			in:   jsonSDR,
 			want: Info{ScreenSize: "1080p", HDR: "SDR", BitDepth: "8-bit", FrameRate: "25",
 				VideoCodec: "H.264", AudioCodec: "AAC", AudioChannels: "2.0"},
+		},
+		{
+			name: "Blu-ray VC-1 与封面流",
+			in:   jsonVC1,
+			want: Info{ScreenSize: "1080p", HDR: "SDR", BitDepth: "8-bit", FrameRate: "23.976",
+				VideoCodec: "VC-1", AudioCodec: "DD", AudioChannels: "5.1"},
 		},
 	}
 	for _, tc := range cases {

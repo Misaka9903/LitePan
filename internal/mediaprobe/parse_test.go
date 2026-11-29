@@ -31,6 +31,13 @@ const (
 	outSD = `  Stream #0:0: Video: mpeg2video (Main), yuv420p, 720x480 [SAR 32:27 DAR 16:9], 29.97 fps, 29.97 tbr
   Stream #0:1: Audio: mp3, 48000 Hz, stereo, fltp, 192 kb/s
 `
+
+	outVC1 = `Input #0, matroska,webm, from 'http://127.0.0.1:41234/source/vc1':
+  Duration: 00:43:24.00, start: 0.000000, bitrate: 18982 kb/s
+  Stream #0:0(eng): Video: vc1 (Advanced), yuv420p, 1920x1080 [SAR 1:1 DAR 16:9], 23.98 fps, 23.98 tbr
+  Stream #0:1(eng): Audio: ac3, 48000 Hz, 5.1(side), fltp, 448 kb/s (default)
+  Stream #0:2(eng): Video: mjpeg (Baseline), yuvj444p(pc), 640x360, 90k tbr (attached pic)
+`
 )
 
 func TestParseOutput(t *testing.T) {
@@ -60,9 +67,14 @@ func TestParseOutput(t *testing.T) {
 			want: Info{ScreenSize: "2160p", HDR: "SDR", BitDepth: "8-bit", FrameRate: "59.94", VideoCodec: "AV1"},
 		},
 		{
-			name: "DVD 分辨率与不认识的编码",
+			name: "DVD 分辨率与 MPEG-2 编码",
 			in:   outSD,
-			want: Info{ScreenSize: "480p", HDR: "SDR", BitDepth: "8-bit", FrameRate: "29.97", AudioCodec: "MP3", AudioChannels: "2.0"},
+			want: Info{ScreenSize: "480p", HDR: "SDR", BitDepth: "8-bit", FrameRate: "29.97", VideoCodec: "MPEG-2", AudioCodec: "MP3", AudioChannels: "2.0"},
+		},
+		{
+			name: "Blu-ray VC-1 与封面流",
+			in:   outVC1,
+			want: Info{ScreenSize: "1080p", HDR: "SDR", BitDepth: "8-bit", FrameRate: "23.976", VideoCodec: "VC-1", AudioCodec: "DD", AudioChannels: "5.1"},
 		},
 		{
 			name: "无流信息时为空",

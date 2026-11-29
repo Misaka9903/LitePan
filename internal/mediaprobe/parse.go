@@ -251,6 +251,11 @@ func normalizeVideoCodec(codec string) string {
 		return "AV1"
 	case "vp9":
 		return "VP9"
+	// VC-1 / MPEG-2 是早期 Blu-ray、DVD 片源的主流编码，写法和 H.264 一致用官方名。
+	case "vc1", "vc-1", "wvc1", "wmv3":
+		return "VC-1"
+	case "mpeg2video", "mpeg2":
+		return "MPEG-2"
 	default:
 		return ""
 	}
