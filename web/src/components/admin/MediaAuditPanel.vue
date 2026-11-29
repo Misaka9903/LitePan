@@ -270,7 +270,7 @@ function unverifiedSeasons(
 ): { season: number; note: string; local: number; aired: number }[] {
   return (group.completeness?.seasons ?? [])
     .filter((s) => s.unverified && s.missing.length === 0)
-    .map((s) => ({ season: s.season, note: s.note, local: s.local, aired: s.aired }));
+    .map((s) => ({ season: s.season, note: s.note ?? "", local: s.local, aired: s.aired }));
 }
 
 function airingSeasons(group: MediaAuditGroup) {
