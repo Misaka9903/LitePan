@@ -115,6 +115,28 @@ func TestMissingSamplePointsToBadFile(t *testing.T) {
 	}
 }
 
+func TestMixedSamplePointsToMinority(t *testing.T) {
+	// 一季 3 集 2160p + 1 集 1080p：样本要指向 1080p 那一集，才能看出问题所在。
+	root := dir("根", "root",
+		dir("混规格剧 (2018)", "m",
+			dir("Season 01", "m1",
+				file("混规格剧 (2018) S01E01 [2160p H.265 DDP 5.1].mkv", 10),
+				file("混规格剧 (2018) S01E02 [2160p H.265 DDP 5.1].mkv", 10),
+				file("混规格剧 (2018) S01E03 [2160p H.265 DDP 5.1].mkv", 10),
+				file("混规格剧 (2018) S01E04 [1080p H.265 DDP 5.1].mkv", 10),
+			),
+		),
+	)
+	rep := Run(root, Options{Required: []string{"screen_size", "video_codec", "audio_codec", "audio_channels"}})
+	g := find(t, rep, "混规格剧 (2018)")
+	if !g.Mixed {
+		t.Fatal("应标记为混规格")
+	}
+	if !strings.Contains(g.Buckets[0].Sample, "S01E04") {
+		t.Fatalf("样本 = %q, 期望指向少数派 S01E04", g.Buckets[0].Sample)
+	}
+}
+
 func TestRunShowRollupAnySeasonBad(t *testing.T) {
 	root := dir("韩剧", "root",
 		dir("两季剧 (2017)", "s",

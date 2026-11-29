@@ -314,9 +314,14 @@ func judgeDir(path, dirID string, files []Node, required []string, exts map[stri
 		for i, f := range scored {
 			tagMaps[i] = parseTags(f.Name)
 		}
-		sigs := map[string]struct{}{}
-		for _, tags := range tagMaps {
-			sigs[signature(tags, required)] = struct{}{}
+		sigCount := map[string]int{}
+		sigFirst := map[string]string{}
+		for i, tags := range tagMaps {
+			sig := signature(tags, required)
+			sigCount[sig]++
+			if _, ok := sigFirst[sig]; !ok {
+				sigFirst[sig] = scored[i].Name
+			}
 		}
 		for _, k := range required {
 			miss := 0
@@ -335,7 +340,7 @@ func judgeDir(path, dirID string, files []Node, required []string, exts map[stri
 			}
 			b.MissingFiles[k] = miss
 		}
-		b.Mixed = len(sigs) > 1
+		b.Mixed = len(sigCount) > 1
 		if len(b.Missing) > 0 {
 			sort.Strings(b.Missing)
 			// 样本改为缺标签的那一集：否则列表里显示的名字可能是齐全的 S01E01，
@@ -345,6 +350,18 @@ func judgeDir(path, dirID string, files []Node, required []string, exts map[stri
 					b.Sample = scored[i].Name
 					break
 				}
+			}
+		} else if b.Mixed {
+			// 混规格时样本指向「少数派」：数量最少的那种签名，
+			// 并列时取字典序最小的，保证结果稳定。
+			rarest, rarestCount := "", 0
+			for sig, count := range sigCount {
+				if rarest == "" || count < rarestCount || (count == rarestCount && sig < rarest) {
+					rarest, rarestCount = sig, count
+				}
+			}
+			if name, ok := sigFirst[rarest]; ok {
+				b.Sample = name
 			}
 		}
 		out = append(out, b)
