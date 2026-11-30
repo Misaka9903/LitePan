@@ -1,6 +1,9 @@
 package mediaorganize
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSummaryCountsPendingAndUnidentifiedDiagnostics(t *testing.T) {
 	plan := &Plan{Actions: []PlanAction{
@@ -91,5 +94,27 @@ func TestSummaryNormalMergeAndFailedAction(t *testing.T) {
 	got := summarizePlan(p, false)
 	if got["total"] != 2 || got["failed"] != 1 || got["normal_skipped"] != 1 || got["abnormal_skipped"] != 0 {
 		t.Fatal(got)
+	}
+}
+
+func TestSummaryCarriesISONotProbed(t *testing.T) {
+	plan := &Plan{Actions: []PlanAction{
+		{Kind: ActionKindRelocate, SourceID: "iso", Status: "done", SourceParentID: "a", TargetParentID: "a"},
+	}, Diagnostics: map[string]any{
+		"iso_not_probed": map[string]any{"files": 3, "works": 3},
+	}}
+	got := summarizePlan(plan, false)
+	if got["iso_not_probed_files"] != 3 || got["iso_not_probed_works"] != 3 {
+		t.Fatalf("ISO 统计丢失: %v/%v", got["iso_not_probed_files"], got["iso_not_probed_works"])
+	}
+	if line := formatSummaryZh(got); !strings.Contains(line, "ISO 跳过探测 3 个文件 / 3 部作品") {
+		t.Fatalf("日志缺 ISO 提示: %s", line)
+	}
+
+	// 计划执行时从数据库反序列化，数字是 float64，也要能读出来。
+	plan.Diagnostics["iso_not_probed"] = map[string]any{"files": float64(2), "works": float64(1)}
+	got = summarizePlan(plan, false)
+	if got["iso_not_probed_files"] != 2 || got["iso_not_probed_works"] != 1 {
+		t.Fatalf("float64 诊断未解析: %v/%v", got["iso_not_probed_files"], got["iso_not_probed_works"])
 	}
 }
