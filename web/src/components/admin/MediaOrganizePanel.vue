@@ -404,6 +404,9 @@ function organizeStatusVariant(task: MediaOrganizeTask): AdminRunStatusVariant {
   if (isTaskActive(task)) return "running";
   if (task.last_run_result && (task.last_run_result.failed || 0) > 0) return "error";
   if ((task.last_run_result?.abnormal_skipped || 0) > 0) return "warning";
+  // 标签不全与 ISO 跳过探测不阻断整理，但任务状态显示「需关注」，徽标颜色要跟着变黄。
+  if ((task.last_run_result?.incomplete_tags_files || 0) > 0) return "warning";
+  if ((task.last_run_result?.iso_not_probed_files || 0) > 0) return "warning";
   if (task.last_run_result) return "success";
   return "pending";
 }
