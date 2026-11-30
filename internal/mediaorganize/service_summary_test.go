@@ -99,22 +99,33 @@ func TestSummaryNormalMergeAndFailedAction(t *testing.T) {
 
 func TestSummaryCarriesISONotProbed(t *testing.T) {
 	plan := &Plan{Actions: []PlanAction{
-		{Kind: ActionKindRelocate, SourceID: "iso", Status: "done", SourceParentID: "a", TargetParentID: "a"},
-	}, Diagnostics: map[string]any{
-		"iso_not_probed": map[string]any{"files": 3, "works": 3},
+		{Kind: ActionKindRelocate, SourceID: "1", SourceName: "八面埋伏 (2004) 1080p.iso", Status: "done", Metadata: map[string]any{"group_uid": "g1"}},
+		{Kind: ActionKindRelocate, SourceID: "2", SourceName: "滑铁卢战役 (1970) 1080p.ISO", Status: "done", Metadata: map[string]any{"group_uid": "g2"}},
+		{Kind: ActionKindRelocate, SourceID: "3", SourceName: "低俗小说 (1994) 2160p.mkv", Status: "done", Metadata: map[string]any{"group_uid": "g3"}},
 	}}
 	got := summarizePlan(plan, false)
-	if got["iso_not_probed_files"] != 3 || got["iso_not_probed_works"] != 3 {
-		t.Fatalf("ISO 统计丢失: %v/%v", got["iso_not_probed_files"], got["iso_not_probed_works"])
+	if got["iso_not_probed_files"] != 2 || got["iso_not_probed_works"] != 2 {
+		t.Fatalf("ISO 统计错误: %v/%v", got["iso_not_probed_files"], got["iso_not_probed_works"])
 	}
-	if line := formatSummaryZh(got); !strings.Contains(line, "ISO 跳过探测 3 个文件 / 3 部作品") {
+	if line := formatSummaryZh(got); !strings.Contains(line, "ISO 跳过探测 2 个文件 / 2 部作品") {
 		t.Fatalf("日志缺 ISO 提示: %s", line)
 	}
 
-	// 计划执行时从数据库反序列化，数字是 float64，也要能读出来。
-	plan.Diagnostics["iso_not_probed"] = map[string]any{"files": float64(2), "works": float64(1)}
+	// 同一部作品的多个 ISO 只算一部作品。
+	plan.Actions = []PlanAction{
+		{Kind: ActionKindRelocate, SourceID: "1", SourceName: "八面埋伏 (2004) 1080p.iso", Status: "done", Metadata: map[string]any{"group_uid": "g1"}},
+		{Kind: ActionKindRelocate, SourceID: "4", SourceName: "八面埋伏 (2004) 720p.iso", Status: "done", Metadata: map[string]any{"group_uid": "g1"}},
+	}
 	got = summarizePlan(plan, false)
 	if got["iso_not_probed_files"] != 2 || got["iso_not_probed_works"] != 1 {
-		t.Fatalf("float64 诊断未解析: %v/%v", got["iso_not_probed_files"], got["iso_not_probed_works"])
+		t.Fatalf("同作品合并错误: %v/%v", got["iso_not_probed_files"], got["iso_not_probed_works"])
+	}
+
+	// 用户在预览里删掉动作后，数字应跟着实际动作走，不再受诊断快照影响。
+	plan.Actions = plan.Actions[:1]
+	plan.Diagnostics = map[string]any{"iso_not_probed": map[string]any{"files": 9, "works": 9}}
+	got = summarizePlan(plan, false)
+	if got["iso_not_probed_files"] != 1 || got["iso_not_probed_works"] != 1 {
+		t.Fatalf("应按实际动作统计: %v/%v", got["iso_not_probed_files"], got["iso_not_probed_works"])
 	}
 }

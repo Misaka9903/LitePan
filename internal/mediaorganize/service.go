@@ -966,10 +966,25 @@ func summarizePlan(plan *Plan, aborted bool) map[string]any {
 			}
 		}
 	}
-	isoNotProbedFiles, isoNotProbedWorks := 0, 0
-	if diag, ok := plan.Diagnostics["iso_not_probed"].(map[string]any); ok {
-		isoNotProbedFiles = intFromAny(diag["files"], 0)
-		isoNotProbedWorks = intFromAny(diag["works"], 0)
+	// ISO 计数按计划里实际存在的动作统计，而不是计划生成时的诊断快照：
+	// 用户可能在预览里删掉某些动作，快照会多算。
+	isoNotProbedFiles := 0
+	isoNotProbedWorks := make(map[string]struct{}, 2)
+	for _, action := range plan.Actions {
+		if action.Kind != ActionKindRelocate || !isISOSourceName(action.SourceName) {
+			continue
+		}
+		isoNotProbedFiles++
+		uid := ""
+		if action.Metadata != nil {
+			if raw, ok := action.Metadata["group_uid"]; ok && raw != nil {
+				uid = strings.TrimSpace(fmt.Sprint(raw))
+			}
+		}
+		if uid == "" {
+			uid = "unknown"
+		}
+		isoNotProbedWorks[uid] = struct{}{}
 	}
 	return map[string]any{
 		"total":                    total,
@@ -985,11 +1000,16 @@ func summarizePlan(plan *Plan, aborted bool) map[string]any {
 		"incomplete_tags_works":    incompleteTagWorks,
 		"incomplete_tags_by_field": incompleteTagByField,
 		"iso_not_probed_files":     isoNotProbedFiles,
-		"iso_not_probed_works":     isoNotProbedWorks,
+		"iso_not_probed_works":     len(isoNotProbedWorks),
 		"failed":                   failed,
 		"pending":                  pending,
 		"stopped":                  aborted,
 	}
+}
+
+// isISOSourceName 判断动作的源文件是不是 ISO 镜像（这类文件不参与媒体探测）。
+func isISOSourceName(name string) bool {
+	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(name)), ".iso")
 }
 
 // formatSummaryZh 把整理统计 map 渲染成中文可读的一行日志（不影响 summary 底层字段）。

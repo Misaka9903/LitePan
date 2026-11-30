@@ -460,6 +460,15 @@ func TestEvaluateOrganizeAction(t *testing.T) {
 			completed: true, success: false, risk: 0, riskTotal: 10,
 			messagePart: "已停止",
 		},
+		{
+			name: "ISO 跳过探测只进消息不影响成功率",
+			summary: map[string]any{
+				"total": 5, "moved": 5, "iso_not_probed_files": 3, "iso_not_probed_works": 2,
+			},
+			params:    map[string]any{},
+			completed: true, success: true, risk: 0, riskTotal: 5,
+			messagePart: "ISO 跳过探测 3 个文件 / 2 部作品",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

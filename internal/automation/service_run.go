@@ -307,6 +307,14 @@ func evaluateOrganizeAction(summary, params map[string]any, runCompleted bool) o
 	if abnormalSkipped > 0 {
 		message += fmt.Sprintf("（需关注 %d 项 / 需处理 %d 项，详情见整理日志）", abnormalSkipped, riskTotal)
 	}
+	// ISO 镜像按文件名整理、不参与探测，不算失败也不影响异常比例，但要在通知里说清楚。
+	if isoFiles := max(0, anyInt(summary["iso_not_probed_files"])); isoFiles > 0 {
+		if isoWorks := max(0, anyInt(summary["iso_not_probed_works"])); isoWorks > 0 {
+			message += fmt.Sprintf("（ISO 跳过探测 %d 个文件 / %d 部作品，按文件名整理）", isoFiles, isoWorks)
+		} else {
+			message += fmt.Sprintf("（ISO 跳过探测 %d 个文件，按文件名整理）", isoFiles)
+		}
+	}
 	return organizeActionOutcome{
 		success:         success,
 		message:         message,
