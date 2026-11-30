@@ -401,6 +401,9 @@ function isISOAction(action?: { source_name?: string }): boolean {
   return String(action?.source_name || "").toLowerCase().endsWith(".iso");
 }
 const isoPlanCount = computed(() => preview.relocates.value.filter((a) => isISOAction(a)).length);
+function groupHasISO(group: { actions?: Array<{ source_name?: string }> }): boolean {
+  return (group.actions || []).some((a) => isISOAction(a));
+}
 
 function isTaskActive(task: MediaOrganizeTask): boolean {
   return ["running", "stopping", "planning"].includes(task.status);
@@ -1381,8 +1384,9 @@ defineExpose({
                     <span class="organize-plan-old">{{ group.titleOld }}</span>
                     <span class="organize-plan-arrow">→</span>
                     <span class="organize-plan-new">{{ group.titleNew }}</span>
+                    <span v-if="groupHasISO(group)" class="organize-plan-iso-tag">ISO</span>
                   </span>
-                  <span v-else class="organize-plan-group-title" :title="group.title">{{ group.title }}</span>
+                  <span v-else class="organize-plan-group-title" :title="group.title">{{ group.title }}<span v-if="groupHasISO(group)" class="organize-plan-iso-tag">ISO</span></span>
                 </div>
                 <span class="organize-plan-group-right">
                   <span class="organize-plan-group-badges">
@@ -1474,7 +1478,6 @@ defineExpose({
                           <span class="organize-plan-oldchip">原名<span class="organize-plan-oldtip">{{ row.action!.source_name || "?" }}</span></span>
                           <span class="organize-plan-l1-arrow">→</span>
                           <span class="organize-plan-l1-new">{{ row.action!.target_name || "?" }}</span>
-                          <span v-if="isISOAction(row.action)" class="organize-plan-iso-tag">ISO</span>
                         </div>
                         <div class="organize-plan-l2">
                           <template v-if="planActionMeta(row.action).isDir">
@@ -2064,7 +2067,6 @@ defineExpose({
 }
 
 .organize-plan-iso-tag {
-  margin-left: 6px;
   padding: 0 5px;
   border-radius: 4px;
   font-size: 11px;
