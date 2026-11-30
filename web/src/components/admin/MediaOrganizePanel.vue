@@ -396,6 +396,11 @@ const rootDirDisplay = computed(() => (form.target_root || "").trim());
 
 const rootDirTitle = computed(() => rootDirDisplay.value || "点击浏览选择目录");
 
+// 预览里 ISO 镜像的条数：它们不参与探测，目标名完全来自文件名，需要提前让用户看到。
+const isoPlanCount = computed(
+  () => preview.relocates.value.filter((a) => String(a.source_name || "").toLowerCase().endsWith(".iso")).length,
+);
+
 function isTaskActive(task: MediaOrganizeTask): boolean {
   return ["running", "stopping", "planning"].includes(task.status);
 }
@@ -1332,6 +1337,9 @@ defineExpose({
           >
             需手动匹配 <span class="organize-plan-tab-count">{{ preview.needsMatch.value.length }}</span>
           </button>
+          <span v-if="isoPlanCount > 0" class="organize-plan-tabs-iso">
+            ISO 镜像 {{ isoPlanCount }} 个：未探测，按文件名整理
+          </span>
           <span v-if="preview.noTmdbCount.value > 0" class="organize-plan-tabs-warning">
             ⚠ {{ preview.noTmdbCount.value }} 项未匹配 TMDB（无 ID）
           </span>
@@ -1465,6 +1473,7 @@ defineExpose({
                           <span class="organize-plan-oldchip">原名<span class="organize-plan-oldtip">{{ row.action!.source_name || "?" }}</span></span>
                           <span class="organize-plan-l1-arrow">→</span>
                           <span class="organize-plan-l1-new">{{ row.action!.target_name || "?" }}</span>
+                          <span v-if="planActionMeta(row.action).isISO" class="organize-plan-iso-tag">ISO</span>
                         </div>
                         <div class="organize-plan-l2">
                           <template v-if="planActionMeta(row.action).isDir">
@@ -1474,6 +1483,7 @@ defineExpose({
                             <span v-if="planActionMeta(row.action).title || planActionMeta(row.action).se" class="organize-plan-l2-title">{{ planActionMeta(row.action).title || planActionMeta(row.action).se }}</span>
                             <span v-if="planActionMeta(row.action).title || planActionMeta(row.action).se" class="organize-plan-l2-dot">·</span>
                             <span class="organize-plan-l2-mode">{{ planActionMeta(row.action).mode }}</span>
+                            <span v-if="planActionMeta(row.action).isISO" class="organize-plan-l2-iso">ISO 未探测</span>
                             <span class="organize-plan-l2-dot">·</span>
                             <span class="organize-plan-l2-conf" :class="{ 'organize-plan-l2-conf--low': planActionMeta(row.action).confLow }">识别可信度 {{ planActionMeta(row.action).conf }}%</span>
                           </template>
@@ -2044,6 +2054,26 @@ defineExpose({
 .organize-plan-tabs-warning {
   margin-left: auto;
   font-size: 12px;
+  color: var(--warning);
+}
+
+.organize-plan-tabs-iso {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--warning);
+}
+
+.organize-plan-iso-tag {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+}
+
+.organize-plan-l2-iso {
   color: var(--warning);
 }
 

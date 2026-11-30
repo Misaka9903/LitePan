@@ -10,6 +10,8 @@ export interface PlanActionMeta {
   mode?: string;
   conf: number;
   confLow: boolean;
+  /** ISO 镜像不参与媒体探测，目标名完全由文件名拼出。 */
+  isISO?: boolean;
 }
 
 export interface PlanGroupRow {
@@ -115,6 +117,7 @@ export function planActionMeta(action: MediaOrganizePlanAction | undefined): Pla
       dirLabel: kindLabel === "season_dir_rename" ? "季目录标准化" : "目录改名",
       conf,
       confLow,
+      isISO: false,
     };
   }
   const isTv = md.media_kind === "tv";
@@ -133,6 +136,7 @@ export function planActionMeta(action: MediaOrganizePlanAction | undefined): Pla
     mode: isRename ? "原地重命名" : "移动并重命名",
     conf,
     confLow,
+    isISO: /\.iso$/i.test(String(action?.source_name || "")),
   };
 }
 
