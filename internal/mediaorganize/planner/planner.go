@@ -54,7 +54,9 @@ type Planner struct {
 	incompleteTagFiles  int
 	incompleteTagWorks  map[string]struct{}
 	incompleteTagFields map[string]int
-	// ISO 镜像跳过探测（ffprobe 无法解包），按文件名整理；单独统计，汇总里计入「需关注」。
+	// ISO 镜像跳过探测（ffprobe 无法解包），按文件名整理。
+	// 这里只负责计划阶段的统计与日志（diagnostics.iso_not_probed）；
+	// 执行结果由 summarizePlan 按实际动作另行统计，不读这里的快照。
 	isoProbeSkipFiles int
 	isoProbeSkipWorks map[string]struct{}
 	// probeUnavailable 表示本机没有 ffprobe/ffmpeg：此时回退文件名是常态，

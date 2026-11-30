@@ -1337,7 +1337,7 @@ defineExpose({
           >
             需手动匹配 <span class="organize-plan-tab-count">{{ preview.needsMatch.value.length }}</span>
           </button>
-          <span v-if="isoPlanCount > 0" class="organize-plan-tabs-iso">
+          <span v-if="isoPlanCount > 0 && preview.activeTab.value === 'plan'" class="organize-plan-tabs-iso">
             ISO 镜像 {{ isoPlanCount }} 个：未探测，按文件名整理
           </span>
           <span v-if="preview.noTmdbCount.value > 0" class="organize-plan-tabs-warning">
