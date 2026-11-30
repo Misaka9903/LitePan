@@ -1386,7 +1386,7 @@ defineExpose({
                     <span class="organize-plan-new">{{ group.titleNew }}</span>
                     <span v-if="groupHasISO(group)" class="organize-plan-iso-tag">ISO</span>
                   </span>
-                  <span v-else class="organize-plan-group-title" :title="group.title">{{ group.title }}<span v-if="groupHasISO(group)" class="organize-plan-iso-tag">ISO</span></span>
+                  <span v-else class="organize-plan-group-title" :title="group.title"><span class="organize-plan-group-name">{{ group.title }}</span><span v-if="groupHasISO(group)" class="organize-plan-iso-tag">ISO</span></span>
                 </div>
                 <span class="organize-plan-group-right">
                   <span class="organize-plan-group-badges">
@@ -2067,6 +2067,7 @@ defineExpose({
 }
 
 .organize-plan-iso-tag {
+  flex-shrink: 0;
   padding: 0 5px;
   border-radius: 4px;
   font-size: 11px;
@@ -2318,6 +2319,13 @@ defineExpose({
   white-space: nowrap;
 }
 
+.organize-plan-group-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .organize-plan-old {
   flex: 0 1 auto;
   max-width: 36%;
@@ -2327,7 +2335,7 @@ defineExpose({
 }
 
 .organize-plan-new {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   color: var(--text);
   font-weight: 600;
