@@ -32,6 +32,7 @@ import {
   type MediaOrganizeLogEntry,
   type MediaOrganizePlanAction,
   type MediaOrganizeProgress,
+  type MediaOrganizeRunResult,
   type MediaOrganizeTask,
   type MediaOrganizeTaskInput,
   type MediaOrganizeTmdbSearchHit,
@@ -457,6 +458,15 @@ function formatIncompleteTags(result: { incomplete_tags_files?: number; incomple
   return note;
 }
 
+// 「需关注」= 跳过的异常项 + 标签不全 + ISO 未探测：这三类都会让状态显示「已完成，需关注」。
+function attentionCount(result: MediaOrganizeRunResult): number {
+  return (
+    Number(result.abnormal_skipped || 0) +
+    Number(result.incomplete_tags_files || 0) +
+    Number(result.iso_not_probed_files || 0)
+  );
+}
+
 function formatISOProbe(result: { iso_not_probed_files?: number; iso_not_probed_works?: number }): string {
   const files = Number(result.iso_not_probed_files || 0);
   if (files <= 0) return "";
@@ -510,17 +520,17 @@ function statusTitle(task: MediaOrganizeTask): string {
     ? (probeWorks > 0 ? `，其中探测失败 ${probeSkipped} 个文件 / ${probeWorks} 部作品` : `，其中探测失败 ${probeSkipped} 个文件`)
     : "";
   if (probeNote && probeDetail) probeNote += `：${probeDetail}`;
-  const incompleteNote = formatIncompleteTags(result) + formatISOProbe(result);
-  return `总数 ${result.total || 0}，改名 ${result.renamed || 0}，移动 ${result.moved || 0}，跳过 ${result.skipped || 0}（无需处理 ${result.normal_skipped || 0} / 需关注 ${result.abnormal_skipped || 0}${probeNote}），失败 ${result.failed || 0}，未执行 ${result.pending || 0}${incompleteNote}`;
+  const attention = attentionCount(result);
+  const detail = (formatIncompleteTags(result) + formatISOProbe(result)).replace(/^，/, "").replace(/，/g, "；");
+  const attentionNote = attention > 0 ? `；需关注 ${attention}${detail ? `：${detail}` : ""}` : "";
+  return `总数 ${result.total || 0}，改名 ${result.renamed || 0}，移动 ${result.moved || 0}，跳过 ${result.skipped || 0}（无需处理 ${result.normal_skipped || 0} / 其中异常 ${result.abnormal_skipped || 0}${probeNote}），失败 ${result.failed || 0}，未执行 ${result.pending || 0}${attentionNote}`;
 }
 
 function resultSummary(task: MediaOrganizeTask): string {
   const r = task.last_run_result;
   if (!r) return "";
   return `${r.total || 0} 项 · 改${r.renamed || 0} · 移${r.moved || 0} · 失${r.failed || 0}` +
-    ((r.abnormal_skipped || 0) > 0 ? ` · 需关注 ${r.abnormal_skipped}` : "") +
-    ((r.incomplete_tags_files || 0) > 0 ? ` · 标签不全 ${r.incomplete_tags_files}` : "") +
-    ((r.iso_not_probed_files || 0) > 0 ? ` · ISO 未探测 ${r.iso_not_probed_files}` : "");
+    (attentionCount(r) > 0 ? ` · 需关注 ${attentionCount(r)}` : "");
 }
 
 function hasActiveTasks(): boolean {
@@ -1083,14 +1093,16 @@ defineExpose({
               <span class="organize-mode-badge">{{ task.config?.action_type === "rename" ? "原地" : "移动" }}</span>
             </td>
             <td>
-              <AdminRunStatusCell
-                :title="statusTitle(task)"
-                :primary="statusText(task)"
-                :summary="task.last_run_result ? resultSummary(task) : undefined"
-                :variant="organizeStatusVariant(task)"
-                text-layout="column"
-                primary-tone="strong"
-              />
+              <div class="organize-status-cell" @click="openLogPanel(task)">
+                <AdminRunStatusCell
+                  :title="statusTitle(task)"
+                  :primary="statusText(task)"
+                  :summary="task.last_run_result ? resultSummary(task) : undefined"
+                  :variant="organizeStatusVariant(task)"
+                  text-layout="column"
+                  primary-tone="strong"
+                />
+              </div>
             </td>
             <td class="admin-table__actions">
               <AdminRowActions>
@@ -2052,6 +2064,11 @@ defineExpose({
 .organize-plan-tab--match .organize-plan-tab-count {
   background: color-mix(in srgb, var(--brand) 15%, var(--surface));
   color: var(--brand);
+}
+
+/* 状态单元格整列可点击：直接打开整理日志看明细。 */
+.organize-status-cell {
+  cursor: pointer;
 }
 
 .organize-plan-tabs-warning {
