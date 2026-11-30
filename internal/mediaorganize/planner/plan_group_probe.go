@@ -286,5 +286,7 @@ func (p *Planner) probeBucket(ctx context.Context, req mediaprobe.Request) (map[
 // 「Invalid data found when processing input」，按文件本身损坏处理会把整部作品卡住，
 // 因此这类文件直接跳过探测、按文件名整理。
 func skipProbeExt(ext string) bool {
-	return strings.EqualFold(strings.TrimSpace(ext), ".iso")
+	// 调用方可能传 path.Ext 的 ".iso"，也可能传 rules.FileExtension 的 "iso"。
+	ext = strings.ToLower(strings.TrimSpace(ext))
+	return ext == ".iso" || ext == "iso"
 }

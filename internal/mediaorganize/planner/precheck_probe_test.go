@@ -150,3 +150,15 @@ func TestApplyMediaProbeSkipsISO(t *testing.T) {
 		t.Fatalf("应保留文件名解析结果，实际 %s", got.ScreenSize)
 	}
 }
+
+func TestSkipProbeExt(t *testing.T) {
+	cases := map[string]bool{
+		".iso": true, ".ISO": true, "iso": true, " ISO ": true,
+		".mkv": false, ".m2ts": false, "isoX": false, "": false,
+	}
+	for in, want := range cases {
+		if got := skipProbeExt(in); got != want {
+			t.Fatalf("skipProbeExt(%q)=%v，期望 %v", in, got, want)
+		}
+	}
+}
