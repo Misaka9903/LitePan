@@ -54,6 +54,9 @@ type Planner struct {
 	incompleteTagFiles  int
 	incompleteTagWorks  map[string]struct{}
 	incompleteTagFields map[string]int
+	// ISO 镜像跳过探测（ffprobe 无法解包），按文件名整理；单独统计，汇总里计入「需关注」。
+	isoProbeSkipFiles int
+	isoProbeSkipWorks map[string]struct{}
 	// probeUnavailable 表示本机没有 ffprobe/ffmpeg：此时回退文件名是常态，
 	// 不能再把缺失的标签算成「标签不全」，否则整库都会被标成需关注。
 	probeUnavailable bool
@@ -323,6 +326,14 @@ func (p *Planner) finalize() *moplan.Plan {
 		}
 		p.logLine(fmt.Sprintf("[计划] 有 %d 个文件（%d 部作品）媒体标签不全，已按现有标签整理",
 			p.incompleteTagFiles, len(p.incompleteTagWorks)))
+	}
+	if p.diagnostics != nil && p.isoProbeSkipFiles > 0 {
+		p.diagnostics["iso_not_probed"] = map[string]any{
+			"files": p.isoProbeSkipFiles,
+			"works": len(p.isoProbeSkipWorks),
+		}
+		p.logLine(fmt.Sprintf("[计划] 有 %d 个文件（%d 部作品）是 ISO 镜像，跳过探测按文件名整理",
+			p.isoProbeSkipFiles, len(p.isoProbeSkipWorks)))
 	}
 	if len(p.actions) == 0 && len(p.skippedItems) == 0 && len(p.scanFailures) == 0 {
 		p.log(fmt.Sprintf("[计划] 已扫描 %d 个目录，未发现可整理的媒体文件（请确认目标目录选对了、且里面确实有视频文件）", p.scannedDirs))

@@ -966,6 +966,11 @@ func summarizePlan(plan *Plan, aborted bool) map[string]any {
 			}
 		}
 	}
+	isoNotProbedFiles, isoNotProbedWorks := 0, 0
+	if diag, ok := plan.Diagnostics["iso_not_probed"].(map[string]any); ok {
+		isoNotProbedFiles = intFromAny(diag["files"], 0)
+		isoNotProbedWorks = intFromAny(diag["works"], 0)
+	}
 	return map[string]any{
 		"total":                    total,
 		"renamed":                  renamed,
@@ -979,6 +984,8 @@ func summarizePlan(plan *Plan, aborted bool) map[string]any {
 		"incomplete_tags_files":    incompleteTagFiles,
 		"incomplete_tags_works":    incompleteTagWorks,
 		"incomplete_tags_by_field": incompleteTagByField,
+		"iso_not_probed_files":     isoNotProbedFiles,
+		"iso_not_probed_works":     isoNotProbedWorks,
 		"failed":                   failed,
 		"pending":                  pending,
 		"stopped":                  aborted,
@@ -1017,6 +1024,13 @@ func formatSummaryZh(summary map[string]any) string {
 		}
 		if detail := incompleteTagDetail(summary["incomplete_tags_by_field"]); detail != "" {
 			line += "：" + detail
+		}
+	}
+	if files := n("iso_not_probed_files"); files > 0 {
+		if works := n("iso_not_probed_works"); works > 0 {
+			line += fmt.Sprintf("；ISO 跳过探测 %d 个文件 / %d 部作品（按文件名整理）", files, works)
+		} else {
+			line += fmt.Sprintf("；ISO 跳过探测 %d 个文件（按文件名整理）", files)
 		}
 	}
 	if stopped, _ := summary["stopped"].(bool); stopped {

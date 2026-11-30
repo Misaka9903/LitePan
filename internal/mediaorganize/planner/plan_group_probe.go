@@ -195,7 +195,7 @@ func (p *Planner) precheckProbeGroup(key groupKey, items []batchEntry) *mediapro
 		}
 		// ISO 是光盘镜像，ffprobe 没有解包层，探了必然失败并拖住整部作品。
 		if skipProbeExt(path.Ext(entry.item.Name)) {
-			if p.firstProbeLog("iso-not-probed") {
+			if p.firstProbeLog("iso-not-probed:" + groupUIDOf(key)) {
 				p.probeLog("[探测] ISO 镜像不探测，按文件名整理: %s", entry.item.Name)
 			}
 			continue
@@ -279,6 +279,24 @@ func (p *Planner) probeBucket(ctx context.Context, req mediaprobe.Request) (map[
 		return nil, &mediaprobe.Failure{Reason: mediaprobe.ReasonProbeFailed, Detail: "探测实现未提供失败原因"}
 	}
 	return tags, nil
+}
+
+// noteISOProbeSkip 统计本次计划里因 ISO 镜像而跳过探测的文件，供汇总「需关注」提示。
+// 只在会真正生成动作的位置调用（跳过/无法识别的文件不算），计数与整理结果一致。
+func (p *Planner) noteISOProbeSkip(uid, name string) {
+	if p.prober == nil || p.probeMode == "off" || p.probeUnavailable {
+		return
+	}
+	if !skipProbeExt(path.Ext(name)) {
+		return
+	}
+	if p.isoProbeSkipWorks == nil {
+		p.isoProbeSkipWorks = make(map[string]struct{})
+	}
+	p.isoProbeSkipFiles++
+	if uid = strings.TrimSpace(uid); uid != "" {
+		p.isoProbeSkipWorks[uid] = struct{}{}
+	}
 }
 
 // skipProbeExt 报告该扩展名的文件是否不参与媒体探测。

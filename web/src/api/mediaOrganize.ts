@@ -45,6 +45,8 @@ export interface MediaOrganizeRunResult {
   incomplete_tags_files?: number;
   incomplete_tags_works?: number;
   incomplete_tags_by_field?: Record<string, number>;
+  iso_not_probed_files?: number;
+  iso_not_probed_works?: number;
   failed?: number;
   pending?: number;
   stopped?: boolean;
