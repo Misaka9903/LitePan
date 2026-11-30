@@ -15,7 +15,7 @@ import (
 // 同一个桶（同季同扩展名、同片同扩展名）只探测一次，其余文件复用结果；
 // 文件名已声明的画质会参与分桶，因此混装目录不会被统一成一种画质。
 func (p *Planner) applyMediaProbe(parsed rules.ParsedMedia, key groupKey, entry batchEntry, season *int) rules.ParsedMedia {
-	if p.prober == nil || p.probeMode == "off" || entry.item.IsDir {
+	if p.prober == nil || p.probeMode == "off" || entry.item.IsDir || skipProbeExt(path.Ext(entry.item.Name)) {
 		return parsed
 	}
 	ctx := p.ctx
@@ -193,6 +193,13 @@ func (p *Planner) precheckProbeGroup(key groupKey, items []batchEntry) *mediapro
 		if entry.item.IsDir || mediaprobe.IsSampleName(entry.item.Name) {
 			continue
 		}
+		// ISO 是光盘镜像，ffprobe 没有解包层，探了必然失败并拖住整部作品。
+		if skipProbeExt(path.Ext(entry.item.Name)) {
+			if p.firstProbeLog("iso-not-probed") {
+				p.probeLog("[探测] ISO 镜像不探测，按文件名整理: %s", entry.item.Name)
+			}
+			continue
+		}
 		bk := bucket{ext: strings.ToLower(path.Ext(entry.item.Name))}
 		if entry.fileParsed.Season != nil {
 			bk.season = *entry.fileParsed.Season
@@ -272,4 +279,12 @@ func (p *Planner) probeBucket(ctx context.Context, req mediaprobe.Request) (map[
 		return nil, &mediaprobe.Failure{Reason: mediaprobe.ReasonProbeFailed, Detail: "探测实现未提供失败原因"}
 	}
 	return tags, nil
+}
+
+// skipProbeExt 报告该扩展名的文件是否不参与媒体探测。
+// ISO 是光盘镜像（ISO9660/UDF），ffprobe 无法解包内部流，只会报
+// 「Invalid data found when processing input」，按文件本身损坏处理会把整部作品卡住，
+// 因此这类文件直接跳过探测、按文件名整理。
+func skipProbeExt(ext string) bool {
+	return strings.EqualFold(strings.TrimSpace(ext), ".iso")
 }

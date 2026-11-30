@@ -122,3 +122,31 @@ func TestPrecheckProbeUnavailableDoesNotBlock(t *testing.T) {
 		t.Fatal("本机缺少 ffprobe 时不应把整部剧判成失败")
 	}
 }
+
+func TestPrecheckProbeSkipsISO(t *testing.T) {
+	prober := &flakyProber{fails: 99, tags: map[string]string{"screen_size": "1080p"}}
+	p := &Planner{prober: prober, probeMode: "prefer", mediaTagOrder: fullTagOrder()}
+	items := []batchEntry{
+		{item: domain.FileItem{ID: "m1", Name: "八面埋伏 - Mindhunters (2004) [1080p H.264 DTS-HD MA 5.1].iso"}},
+		{item: domain.FileItem{ID: "m2", Name: "低俗小说 - Pulp Fiction (1994) [2160p H.265 DTS-HD MA 5.1].iso"}},
+	}
+	if failure := p.precheckProbeGroup(groupKey{mediaKind: "movie"}, items); failure != nil {
+		t.Fatalf("ISO 不应参与探测，实际返回失败 %s", failure.Label())
+	}
+	if prober.calls != 0 {
+		t.Fatalf("ISO 不应调用探测，实际 %d 次", prober.calls)
+	}
+}
+
+func TestApplyMediaProbeSkipsISO(t *testing.T) {
+	prober := &flakyProber{tags: map[string]string{"screen_size": "2160p"}}
+	p := &Planner{prober: prober, probeMode: "prefer", mediaTagOrder: fullTagOrder()}
+	entry := batchEntry{item: domain.FileItem{ID: "m1", Name: "Movie.2004.iso"}}
+	got := p.applyMediaProbe(rules.ParsedMedia{ScreenSize: "1080p"}, groupKey{mediaKind: "movie"}, entry, nil)
+	if prober.calls != 0 {
+		t.Fatalf("ISO 不应调用探测，实际 %d 次", prober.calls)
+	}
+	if got.ScreenSize != "1080p" {
+		t.Fatalf("应保留文件名解析结果，实际 %s", got.ScreenSize)
+	}
+}
