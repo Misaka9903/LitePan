@@ -529,8 +529,9 @@ function statusTitle(task: MediaOrganizeTask): string {
 function resultSummary(task: MediaOrganizeTask): string {
   const r = task.last_run_result;
   if (!r) return "";
+  const attention = attentionCount(r);
   return `${r.total || 0} 项 · 改${r.renamed || 0} · 移${r.moved || 0} · 失${r.failed || 0}` +
-    (attentionCount(r) > 0 ? ` · 需关注 ${attentionCount(r)}` : "");
+    (attention > 0 ? ` · 需关注 ${attention}` : "");
 }
 
 function hasActiveTasks(): boolean {

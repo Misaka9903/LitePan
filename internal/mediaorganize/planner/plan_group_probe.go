@@ -281,7 +281,8 @@ func (p *Planner) probeBucket(ctx context.Context, req mediaprobe.Request) (map[
 	return tags, nil
 }
 
-// noteISOProbeSkip 统计本次计划里因 ISO 镜像而跳过探测的文件，供汇总「需关注」提示。
+// noteISOProbeSkip 统计本次计划里因 ISO 镜像而跳过探测的文件，用于计划日志与诊断；
+// 执行结果的「需关注」由 summarizePlan 按实际动作另行统计。
 // 只在会真正生成动作的位置调用（跳过/无法识别的文件不算），计数与整理结果一致。
 func (p *Planner) noteISOProbeSkip(uid, name string) {
 	if p.prober == nil || p.probeMode == "off" || p.probeUnavailable {
