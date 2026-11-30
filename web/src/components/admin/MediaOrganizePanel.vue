@@ -1473,7 +1473,6 @@ defineExpose({
                           <span class="organize-plan-oldchip">原名<span class="organize-plan-oldtip">{{ row.action!.source_name || "?" }}</span></span>
                           <span class="organize-plan-l1-arrow">→</span>
                           <span class="organize-plan-l1-new">{{ row.action!.target_name || "?" }}</span>
-                          <span v-if="planActionMeta(row.action).isISO" class="organize-plan-iso-tag">ISO</span>
                         </div>
                         <div class="organize-plan-l2">
                           <template v-if="planActionMeta(row.action).isDir">
@@ -1483,7 +1482,6 @@ defineExpose({
                             <span v-if="planActionMeta(row.action).title || planActionMeta(row.action).se" class="organize-plan-l2-title">{{ planActionMeta(row.action).title || planActionMeta(row.action).se }}</span>
                             <span v-if="planActionMeta(row.action).title || planActionMeta(row.action).se" class="organize-plan-l2-dot">·</span>
                             <span class="organize-plan-l2-mode">{{ planActionMeta(row.action).mode }}</span>
-                            <span v-if="planActionMeta(row.action).isISO" class="organize-plan-l2-iso">ISO 未探测</span>
                             <span class="organize-plan-l2-dot">·</span>
                             <span class="organize-plan-l2-conf" :class="{ 'organize-plan-l2-conf--low': planActionMeta(row.action).confLow }">识别可信度 {{ planActionMeta(row.action).conf }}%</span>
                           </template>
@@ -2063,19 +2061,6 @@ defineExpose({
   color: var(--warning);
 }
 
-.organize-plan-iso-tag {
-  margin-left: 6px;
-  padding: 0 5px;
-  border-radius: 4px;
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--warning);
-  background: color-mix(in srgb, var(--warning) 16%, transparent);
-}
-
-.organize-plan-l2-iso {
-  color: var(--warning);
-}
 
 .organize-plan-match {
   display: flex;
