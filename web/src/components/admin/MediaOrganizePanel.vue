@@ -396,10 +396,11 @@ const rootDirDisplay = computed(() => (form.target_root || "").trim());
 
 const rootDirTitle = computed(() => rootDirDisplay.value || "点击浏览选择目录");
 
-// 预览里 ISO 镜像的条数：它们不参与探测，目标名完全来自文件名，需要提前让用户看到。
-const isoPlanCount = computed(
-  () => preview.relocates.value.filter((a) => String(a.source_name || "").toLowerCase().endsWith(".iso")).length,
-);
+// ISO 镜像不参与探测，目标名完全来自文件名：预览里要能一眼看出是哪一个。
+function isISOAction(action?: { source_name?: string }): boolean {
+  return String(action?.source_name || "").toLowerCase().endsWith(".iso");
+}
+const isoPlanCount = computed(() => preview.relocates.value.filter((a) => isISOAction(a)).length);
 
 function isTaskActive(task: MediaOrganizeTask): boolean {
   return ["running", "stopping", "planning"].includes(task.status);
@@ -1473,6 +1474,7 @@ defineExpose({
                           <span class="organize-plan-oldchip">原名<span class="organize-plan-oldtip">{{ row.action!.source_name || "?" }}</span></span>
                           <span class="organize-plan-l1-arrow">→</span>
                           <span class="organize-plan-l1-new">{{ row.action!.target_name || "?" }}</span>
+                          <span v-if="isISOAction(row.action)" class="organize-plan-iso-tag">ISO</span>
                         </div>
                         <div class="organize-plan-l2">
                           <template v-if="planActionMeta(row.action).isDir">
@@ -2059,6 +2061,16 @@ defineExpose({
   margin-left: auto;
   font-size: 12px;
   color: var(--warning);
+}
+
+.organize-plan-iso-tag {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
 }
 
 
