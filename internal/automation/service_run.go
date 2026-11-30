@@ -304,16 +304,23 @@ func evaluateOrganizeAction(summary, params map[string]any, runCompleted bool) o
 	case risk > float64(maxRisk):
 		message = fmt.Sprintf("整理异常比例 %s%% 超过允许值 %d%%", strconv.FormatFloat(risk, 'f', -1, 64), maxRisk)
 	}
-	if abnormalSkipped > 0 {
-		message += fmt.Sprintf("（跳过异常 %d 项 / 需处理 %d 项，详情见整理日志）", abnormalSkipped, riskTotal)
-	}
-	// ISO 镜像按文件名整理、不参与探测，不算失败也不影响异常比例，但要在通知里说清楚。
-	if isoFiles := max(0, anyInt(summary["iso_not_probed_files"])); isoFiles > 0 {
-		if isoWorks := max(0, anyInt(summary["iso_not_probed_works"])); isoWorks > 0 {
-			message += fmt.Sprintf("（ISO 跳过探测 %d 个文件 / %d 部作品，按文件名整理）", isoFiles, isoWorks)
-		} else {
-			message += fmt.Sprintf("（ISO 跳过探测 %d 个文件，按文件名整理）", isoFiles)
+	// 「需关注」与界面口径一致：跳过中的异常项 + 标签不全 + ISO 未探测。
+	// 三类都不阻断整理、不影响成败与异常比例，只作为提示写进通知。
+	incompleteFiles := max(0, anyInt(summary["incomplete_tags_files"]))
+	isoFiles := max(0, anyInt(summary["iso_not_probed_files"]))
+	attention := abnormalSkipped + incompleteFiles + isoFiles
+	if attention > 0 {
+		parts := make([]string, 0, 3)
+		if abnormalSkipped > 0 {
+			parts = append(parts, fmt.Sprintf("跳过异常 %d 项", abnormalSkipped))
 		}
+		if incompleteFiles > 0 {
+			parts = append(parts, fmt.Sprintf("标签不全 %d 个文件", incompleteFiles))
+		}
+		if isoFiles > 0 {
+			parts = append(parts, fmt.Sprintf("ISO 未探测 %d 个文件", isoFiles))
+		}
+		message += fmt.Sprintf("（需关注 %d：%s，详情见整理日志）", attention, strings.Join(parts, "、"))
 	}
 	return organizeActionOutcome{
 		success:         success,

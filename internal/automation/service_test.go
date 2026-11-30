@@ -467,7 +467,17 @@ func TestEvaluateOrganizeAction(t *testing.T) {
 			},
 			params:    map[string]any{},
 			completed: true, success: true, risk: 0, riskTotal: 5,
-			messagePart: "ISO 跳过探测 3 个文件 / 2 部作品",
+			messagePart: "需关注 3：ISO 未探测 3 个文件",
+		},
+		{
+			name: "三类提示合成一条需关注",
+			summary: map[string]any{
+				"total": 6, "moved": 4, "skipped": 2, "normal_skipped": 1, "abnormal_skipped": 1,
+				"incomplete_tags_files": 2, "iso_not_probed_files": 1,
+			},
+			params:    map[string]any{},
+			completed: true, success: true, risk: 20, riskTotal: 5,
+			messagePart: "需关注 4：跳过异常 1 项、标签不全 2 个文件、ISO 未探测 1 个文件，详情见整理日志",
 		},
 	}
 	for _, tt := range tests {
