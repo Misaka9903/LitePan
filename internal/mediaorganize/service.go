@@ -1032,25 +1032,35 @@ func formatSummaryZh(summary map[string]any) string {
 		}
 	}
 	line := fmt.Sprintf(
-		"共 %d 项，成功 %d（重命名 %d / 移动 %d），跳过 %d（无需处理 %d / 需关注 %d%s），失败 %d，未执行 %d",
+		"共 %d 项，成功 %d（重命名 %d / 移动 %d），跳过 %d（无需处理 %d / 其中异常 %d%s），失败 %d，未执行 %d",
 		n("total"), n("renamed")+n("moved"), n("renamed"), n("moved"),
 		n("skipped"), n("normal_skipped"), n("abnormal_skipped"), probeNote, n("failed"), n("pending"),
 	)
+	// 「需关注」与前端口径一致：跳过的异常项 + 标签不全 + ISO 未探测。
+	attention := n("abnormal_skipped") + n("incomplete_tags_files") + n("iso_not_probed_files")
+	details := make([]string, 0, 2)
 	if files := n("incomplete_tags_files"); files > 0 {
+		detail := fmt.Sprintf("标签不全 %d 个文件", files)
 		if works := n("incomplete_tags_works"); works > 0 {
-			line += fmt.Sprintf("；标签不全 %d 个文件 / %d 部作品", files, works)
-		} else {
-			line += fmt.Sprintf("；标签不全 %d 个文件", files)
+			detail += fmt.Sprintf(" / %d 部作品", works)
 		}
-		if detail := incompleteTagDetail(summary["incomplete_tags_by_field"]); detail != "" {
-			line += "：" + detail
+		if fields := incompleteTagDetail(summary["incomplete_tags_by_field"]); fields != "" {
+			detail += "：" + fields
 		}
+		details = append(details, detail)
 	}
 	if files := n("iso_not_probed_files"); files > 0 {
+		detail := fmt.Sprintf("ISO 跳过探测 %d 个文件", files)
 		if works := n("iso_not_probed_works"); works > 0 {
-			line += fmt.Sprintf("；ISO 跳过探测 %d 个文件 / %d 部作品（按文件名整理）", files, works)
-		} else {
-			line += fmt.Sprintf("；ISO 跳过探测 %d 个文件（按文件名整理）", files)
+			detail += fmt.Sprintf(" / %d 部作品", works)
+		}
+		detail += "（按文件名整理）"
+		details = append(details, detail)
+	}
+	if attention > 0 {
+		line += fmt.Sprintf("；需关注 %d", attention)
+		if len(details) > 0 {
+			line += "：" + strings.Join(details, "；")
 		}
 	}
 	if stopped, _ := summary["stopped"].(bool); stopped {
