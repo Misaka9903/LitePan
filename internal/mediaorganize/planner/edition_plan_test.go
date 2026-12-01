@@ -48,6 +48,9 @@ func TestEditionLabelKeepsVersionsApart(t *testing.T) {
 	for n := range names {
 		if strings.Contains(n, "（柯达剪辑版）") {
 			found = true
+			if !strings.HasSuffix(n, ".mkv") {
+				t.Fatalf("扩展名不完整: %q", n)
+			}
 		}
 	}
 	if !found {

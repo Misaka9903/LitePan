@@ -358,15 +358,13 @@ func (p *Planner) planGroupWithMatch(
 		// 版本标注（导演剪辑版 / 加长版 / 柯达剪辑版…）放在规格之后、扩展名之前，
 		// 同一部电影的多个版本因此不会生成同名文件被跳过。
 		if entry.editionLabel != "" && !strings.Contains(newFilename, entry.editionLabel) {
-			newFilename = strings.TrimSuffix(newFilename, ext) + "（" + entry.editionLabel + "）" + ext
+			newFilename = withEditionLabel(newFilename, entry.editionLabel, ext)
 		}
 		newFilename = rules.FitFilenameBytes(newFilename, p.tmdbLang)
 		// 超长裁剪按点分段丢标签，可能把紧贴在尾部的版本标注一起丢；
 		// 丢了两份不同版本会再次同名，这里补回来（宁可略超 235 字节也要能区分）。
 		if entry.editionLabel != "" && !strings.Contains(newFilename, entry.editionLabel) {
-			if trimmed := strings.TrimSuffix(newFilename, ext); trimmed != newFilename {
-				newFilename = trimmed + "（" + entry.editionLabel + "）" + ext
-			}
+			newFilename = withEditionLabel(newFilename, entry.editionLabel, ext)
 		}
 		newMetaBase := stripExt(newFilename, ext)
 
@@ -580,6 +578,16 @@ func composeFilename(base, mediaTag, ext string) string {
 		return base + "." + ext
 	}
 	return base
+}
+
+// withEditionLabel 在扩展名之前插入「（版本标注）」。
+// ext 不带点（rules.FileExtension 的约定），拼回时自己补点。
+func withEditionLabel(filename, label, ext string) string {
+	suffix := ""
+	if ext != "" {
+		suffix = "." + ext
+	}
+	return stripExt(filename, ext) + "（" + label + "）" + suffix
 }
 
 func stripExt(filename, ext string) string {
