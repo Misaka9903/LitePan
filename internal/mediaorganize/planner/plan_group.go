@@ -184,7 +184,7 @@ func (p *Planner) planGroupWithMatch(
 		sampleAncestors := items[0].ancestors
 		promotedMovieParent = rules.GetPromotedMovieParentID(sampleAncestors, key.dirID, p.parentID, p.scannedDirParents)
 		if classificationDecision.Applied {
-			promotedMoveTarget = p.classificationParentRef(classificationDecision)
+			promotedMoveTarget = p.applyContainerDirs(p.classificationParentRef(classificationDecision), key, items)
 		} else {
 			promotedMoveTarget = p.resolvePromotedMovieTargetParent(sampleAncestors, key.dirID)
 		}

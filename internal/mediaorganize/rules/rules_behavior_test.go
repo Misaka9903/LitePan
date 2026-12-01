@@ -691,6 +691,10 @@ func TestIsCollectionContainerDirKeywords(t *testing.T) {
 		{"教父三部曲", true},
 		{"指环王三部曲", true},
 		{"2部曲", true},
+		// 全角/半角括号包裹的「系列」
+		{"阿凡达（系列）", true},
+		{"变形金刚(系列)", true},
+		{"小森林（系列）", true},
 		// 单片片名里带关键字，不能误判成合集
 		{"007系列：无暇赴死", false},
 		{"007系列之无暇赴死", false},

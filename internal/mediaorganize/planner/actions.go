@@ -87,8 +87,10 @@ func (p *Planner) ensureWorkDirAction(
 	parentRef := ""
 	if classificationDecision.Applied {
 		parentRef = p.classificationParentRef(classificationDecision)
+		parentRef = p.applyContainerDirs(parentRef, key, items)
 	} else {
 		categoryAncestors := p.categoryAncestors(key, items)
+		categoryAncestors = appendMissingContainers(categoryAncestors, p.containerAncestors(key, items))
 		parentRef = p.buildTargetCategoryParentRef(categoryAncestors)
 	}
 	ref := p.ensureDirAction(parentRef, workDirName)
@@ -112,6 +114,53 @@ func (p *Planner) ensureWorkDirAction(
 		}
 	}
 	return ref
+}
+
+// applyContainerDirs 在分类目录之下保留源里的合集容器（如「阿凡达（系列）」），
+// 让分类开启前后落点只差分类那几层。外层容器在前，内层在后。
+func (p *Planner) applyContainerDirs(parentRef string, key groupKey, items []batchEntry) string {
+	for _, container := range p.containerAncestors(key, items) {
+		parentRef = p.ensureDirAction(parentRef, container.Name)
+	}
+	return parentRef
+}
+
+// containerAncestors 返回组所在合集容器目录（「阿凡达（系列）」这类），外层在前。
+// key.dirID 为空（文件直接扔在容器里）时，容器就是文件的直接父目录。
+func (p *Planner) containerAncestors(key groupKey, items []batchEntry) []rules.Ancestor {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]rules.Ancestor, 0, 1)
+	for _, anc := range items[0].ancestors {
+		if key.dirID != "" && anc.ID == key.dirID {
+			break
+		}
+		if rules.IsCollectionContainerDir(anc.Name) {
+			out = append(out, anc)
+		}
+	}
+	return out
+}
+
+// appendMissingContainers 把还没出现在分类链里的合集容器按顺序补到末尾。
+func appendMissingContainers(base, containers []rules.Ancestor) []rules.Ancestor {
+	if len(containers) == 0 {
+		return base
+	}
+	for _, container := range containers {
+		found := false
+		for _, anc := range base {
+			if anc.ID == container.ID || anc.Name == container.Name {
+				found = true
+				break
+			}
+		}
+		if !found {
+			base = append(base, container)
+		}
+	}
+	return base
 }
 
 func (p *Planner) categoryAncestors(key groupKey, items []batchEntry) []rules.Ancestor {
