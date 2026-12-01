@@ -361,6 +361,13 @@ func (p *Planner) planGroupWithMatch(
 			newFilename = strings.TrimSuffix(newFilename, ext) + "（" + entry.editionLabel + "）" + ext
 		}
 		newFilename = rules.FitFilenameBytes(newFilename, p.tmdbLang)
+		// 超长裁剪按点分段丢标签，可能把紧贴在尾部的版本标注一起丢；
+		// 丢了两份不同版本会再次同名，这里补回来（宁可略超 235 字节也要能区分）。
+		if entry.editionLabel != "" && !strings.Contains(newFilename, entry.editionLabel) {
+			if trimmed := strings.TrimSuffix(newFilename, ext); trimmed != newFilename {
+				newFilename = trimmed + "（" + entry.editionLabel + "）" + ext
+			}
+		}
 		newMetaBase := stripExt(newFilename, ext)
 
 		isRename := p.actionType == "rename"

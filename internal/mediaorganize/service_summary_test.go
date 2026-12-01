@@ -63,7 +63,9 @@ func TestSkipClassification(t *testing.T) {
 		{"作品已在「作品」整理，文件已自动并入", true},
 		{"无法识别", false}, {"未匹配 TMDB", false}, {"无法识别集数", false},
 		{"目标已存在同名（未开启覆盖）", true}, {"执行期间目标已存在同名", true},
+		{"目录非空（2 项）", true},
 		{"另一项也将生成同名「已整理.mkv」", false},
+		{"与「A（导演剪辑版）.mkv」的目标名相同（A.2009.导演剪辑版.mkv），执行时只保留一个；建议给其中一个加版本标注后重新生成计划", false},
 	} {
 		if got := isNormalSkip(tc.reason, ""); got != tc.normal {
 			t.Errorf("%s=%v", tc.reason, got)

@@ -131,3 +131,35 @@ func TestTargetNameConflictReportedInPlan(t *testing.T) {
 		t.Fatalf("跳过原因缺少建议: %q", skippedAction.err)
 	}
 }
+
+// 超长文件名裁剪时，版本标注不能被丢掉（丢了两份版本会再次同名）。
+func TestEditionLabelSurvivesFilenameTrim(t *testing.T) {
+	longTitle := strings.Repeat("很长", 40) // 80 个汉字 = 240 字节
+	fileName := longTitle + ".2009.2160p.H.265.10-bit.24fps.TrueHD 5.1（导演剪辑版）.mkv"
+	fs := &mockFS{dirs: map[string][]domain.FileItem{
+		"root": {{ID: "src", Name: "电影整理", IsDir: true}, {ID: "trg", Name: "整理完成电影", IsDir: true}},
+		"src":  {{ID: "d_m1", Name: longTitle + " (2009)", IsDir: true}},
+		"d_m1": {{ID: "f1", Name: fileName}},
+	}}
+	tmdb := &mockTMDB{searchFn: func(q string, _ *int) []map[string]any {
+		return []map[string]any{{"id": 999, "title": longTitle, "release_date": "2009-01-01"}}
+	}}
+	p := planner.New(context.Background(), fs, 1, planner.TaskConfig{
+		TargetDirectoryID: "src", TargetRootID: "trg", ActionType: "move",
+		MediaType: "movie", UseTMDB: true, Recursive: true,
+	}, planner.Settings{"mo_tmdb_api_key": "k"}, "t", tmdb, nil, nil, nil)
+	plan, err := p.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range plan.Actions {
+		if a.Kind != "relocate" {
+			continue
+		}
+		if !strings.Contains(a.TargetName, "（导演剪辑版）") {
+			t.Fatalf("裁剪后版本标注被丢了: %s", a.TargetName)
+		}
+		return
+	}
+	t.Fatalf("没有生成文件移动动作")
+}
