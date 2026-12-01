@@ -29,6 +29,7 @@ type batchEntry struct {
 	ancestors     []rules.Ancestor
 	partLabel     string
 	specialLabel  string
+	editionLabel  string
 }
 
 func (p *Planner) planBatch(entries []batchEntry, label string) error {
@@ -171,6 +172,7 @@ func (p *Planner) groupEntries(entries []batchEntry) (map[groupKey][]batchEntry,
 		}
 		partLabel := rules.ExtractPartLabel(entry.item.Name)
 		specialLabel := rules.ExtractSpecialLabel(entry.item.Name)
+		editionLabel := rules.ExtractEditionLabel(entry.item.Name)
 
 		sourceDirID := p.parentID
 		sourceDirName := ""
@@ -223,6 +225,7 @@ func (p *Planner) groupEntries(entries []batchEntry) (map[groupKey][]batchEntry,
 			entry.ancestors = ancestors
 			entry.partLabel = partLabel
 			entry.specialLabel = specialLabel
+			entry.editionLabel = editionLabel
 			groups[key] = append(groups[key], entry)
 			continue
 		}
@@ -304,6 +307,7 @@ func (p *Planner) groupEntries(entries []batchEntry) (map[groupKey][]batchEntry,
 		entry.ancestors = ancestors
 		entry.partLabel = partLabel
 		entry.specialLabel = specialLabel
+		entry.editionLabel = editionLabel
 		groups[key] = append(groups[key], entry)
 	}
 	return attachSingleTVWorkRoot(groups), pending

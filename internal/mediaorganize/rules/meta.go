@@ -14,6 +14,10 @@ var (
 	cnPartLabelRe      = regexp.MustCompile(`(?:^|[\s._\-\[（(【])(上集|下集|前篇|后篇|上篇|下篇|完结篇|大结局)(?:[\s._\-\])）】]|$)`)
 	specialEpisodeRe   = regexp.MustCompile(`(?i)(?:^|[\s._\-\[【])(OVA|OAD|SP|NCOP|NCED|PV|CM|MENU|MV|特别篇|番外篇|番外|剧场版|映画|预告片?|花絮|彩蛋|特典)(?:\s*(\d{1,3}))?(?:[\s._\-\]】]|$)`)
 	metaEpisodeTokenRe = regexp.MustCompile(`(?i)(?:^|[\s._\-])S(\d{1,2})E(\d{1,4})(?:[\s._\-]|$)`)
+	// editionLabelRe 匹配版本标注：导演剪辑版 / 加长版 / 柯达剪辑版 / 4K修复版…
+	// 只认边界处（开头、分隔符、括号内）的独立词，避免片名里的字被误当成版本。
+	// 剧场版不在其中——它是独立作品（动画剧场版），由 specialLabel 处理。
+	editionLabelRe = regexp.MustCompile(`(?i)(?:^|[\s._\-\[（(【])((?:导演剪辑版?|导演版|加长剪辑版|加长版|未删减版|未分级版|无删减版|最终剪辑版|最终版|终极版|特别加长版|特别版|典藏版|收藏版|重制版|数码修复版|4K修复版|修复版|完整版|国际版|公映版|[\p{Han}A-Za-z0-9]{1,6}剪辑版))(?:[\s._\-\]）)】]|$)`)
 )
 
 func SplitBasename(name string) (stem, ext string) {
@@ -47,6 +51,19 @@ func ExtractPartLabel(name string) string {
 		return m[1]
 	}
 	return ""
+}
+
+// ExtractEditionLabel 提取文件名里的版本标注（导演剪辑版 / 加长版 / 柯达剪辑版…）。
+// 整理时保留到目标文件名尾部，避免同一部电影的两个版本生成同名文件被跳过。
+func ExtractEditionLabel(name string) string {
+	if name == "" {
+		return ""
+	}
+	m := editionLabelRe.FindStringSubmatch(name)
+	if len(m) < 2 {
+		return ""
+	}
+	return strings.TrimSpace(m[1])
 }
 
 func ExtractSpecialLabel(name string) string {

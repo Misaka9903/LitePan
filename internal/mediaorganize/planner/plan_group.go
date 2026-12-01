@@ -355,6 +355,11 @@ func (p *Planner) planGroupWithMatch(
 			newBase += " " + entry.partLabel
 		}
 		newFilename := composeFilename(newBase, mediaInfoTag, ext)
+		// 版本标注（导演剪辑版 / 加长版 / 柯达剪辑版…）放在规格之后、扩展名之前，
+		// 同一部电影的多个版本因此不会生成同名文件被跳过。
+		if entry.editionLabel != "" && !strings.Contains(newFilename, entry.editionLabel) {
+			newFilename = strings.TrimSuffix(newFilename, ext) + "（" + entry.editionLabel + "）" + ext
+		}
 		newFilename = rules.FitFilenameBytes(newFilename, p.tmdbLang)
 		newMetaBase := stripExt(newFilename, ext)
 
