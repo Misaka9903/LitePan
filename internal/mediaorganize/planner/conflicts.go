@@ -244,6 +244,9 @@ func (p *Planner) detectTargetNameConflicts() {
 				action.Status = "skipped"
 				action.Error = fmt.Sprintf("与「%s」的目标名相同（%s），执行时只保留一个；建议给其中一个加版本标注后重新生成计划",
 					prev.SourceName, action.TargetName)
+				action.Metadata = ensurePlanMeta(action.Metadata)
+				action.Metadata["target_name_conflict"] = true
+				action.Metadata["conflict_with"] = prev.SourceName
 				p.addTargetConflictSkip(action, action.Error)
 				conflicts = append(conflicts, map[string]any{
 					"target_name": action.TargetName,

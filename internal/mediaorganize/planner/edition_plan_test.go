@@ -130,6 +130,20 @@ func TestTargetNameConflictReportedInPlan(t *testing.T) {
 	if !strings.Contains(skippedAction.err, "建议给其中一个加版本标注") {
 		t.Fatalf("跳过原因缺少建议: %q", skippedAction.err)
 	}
+	// 前端靠这个标记在分组标题上显示「同名」角标。
+	flagged := false
+	for i := range plan.Actions {
+		a := &plan.Actions[i]
+		if v, _ := a.Metadata["target_name_conflict"].(bool); v {
+			flagged = true
+			if a.Metadata["conflict_with"] == nil {
+				t.Fatalf("缺少 conflict_with: %#v", a.Metadata)
+			}
+		}
+	}
+	if !flagged {
+		t.Fatalf("冲突动作没有 target_name_conflict 标记")
+	}
 }
 
 // 超长文件名裁剪时，版本标注不能被丢掉（丢了两份版本会再次同名）。

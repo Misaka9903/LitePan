@@ -35,6 +35,8 @@ export interface PlanGroup {
   classificationLabel: string;
   classificationDegraded: boolean;
   dirAction: MediaOrganizePlanAction | null;
+  /** 组内有文件因目标同名被跳过（分组标题会标「同名」）。 */
+  hasConflict: boolean;
   virtualDir: boolean;
   hasDirInfo: boolean;
   title: string;
@@ -328,6 +330,9 @@ export function useOrganizePlanPreview() {
             action?.metadata?.classification_matched !== true,
         ),
         dirAction: g.dirAction,
+        hasConflict: [g.dirAction, ...g.actions].some(
+          (action) => action?.status === "skipped" && action?.metadata?.target_name_conflict === true,
+        ),
         virtualDir,
         hasDirInfo: Boolean(g.dirAction || (titleOld && titleNew)),
         title,

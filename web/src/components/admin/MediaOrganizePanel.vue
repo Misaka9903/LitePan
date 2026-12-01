@@ -1407,9 +1407,10 @@ defineExpose({
                     <span class="organize-plan-old">{{ group.titleOld }}</span>
                     <span class="organize-plan-arrow">→</span>
                     <span class="organize-plan-new">{{ group.titleNew }}</span>
+                    <span v-if="group.hasConflict" class="organize-plan-conflict-tag">同名</span>
                     <span v-if="groupHasISO(group)" class="organize-plan-iso-tag">ISO</span>
                   </span>
-                  <span v-else class="organize-plan-group-title" :title="group.title"><span class="organize-plan-group-name">{{ group.title }}</span><span v-if="groupHasISO(group)" class="organize-plan-iso-tag">ISO</span></span>
+                  <span v-else class="organize-plan-group-title" :title="group.title"><span class="organize-plan-group-name">{{ group.title }}</span><span v-if="group.hasConflict" class="organize-plan-conflict-tag">同名</span><span v-if="groupHasISO(group)" class="organize-plan-iso-tag">ISO</span></span>
                 </div>
                 <span class="organize-plan-group-right">
                   <span class="organize-plan-group-badges">
@@ -2109,6 +2110,15 @@ defineExpose({
 .organize-plan-tabs-iso {
   font-size: 12px;
   color: var(--warning);
+}
+
+.organize-plan-conflict-tag {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  background: color-mix(in srgb, #f0a020 18%, var(--surface));
+  color: #f0a020;
 }
 
 .organize-plan-iso-tag {
