@@ -161,3 +161,27 @@ func TestMoveKeepsSeriesContainerUnderClassification(t *testing.T) {
 		t.Fatalf("作品目录未挂到合集容器下: %q", work.TargetParentID)
 	}
 }
+
+// 容器里直接放文件（没有单部作品子目录）且开启分类时，落点应完整：
+// 分类目录 → 容器 → 作品目录。
+func TestMoveKeepsSeriesContainerForScatterUnderClassification(t *testing.T) {
+	fs := &mockFS{dirs: map[string][]domain.FileItem{
+		"root":     {{ID: "src", Name: "电影整理", IsDir: true}, {ID: "trg", Name: "整理完成电影", IsDir: true}},
+		"src":      {{ID: "d_series", Name: "阿凡达（系列）", IsDir: true}},
+		"d_series": {{ID: "f1", Name: "阿凡达.2009.1080p.BluRay.mkv"}},
+	}}
+	plan := buildSeriesPlan(t, fs, seriesClassificationStub{})
+
+	genreDir := findDirAction(plan.Actions, "科幻")
+	series := findDirAction(plan.Actions, "阿凡达（系列）")
+	work := findDirAction(plan.Actions, "阿凡达 (2009) {tmdb-19995}")
+	if genreDir == nil || series == nil || work == nil {
+		t.Fatalf("分类链不完整: %+v", plan.Actions)
+	}
+	if series.TargetParentID != "ref:"+genreDir.ID {
+		t.Fatalf("合集容器应挂在分类目录下，实际 = %q", series.TargetParentID)
+	}
+	if work.TargetParentID != "ref:"+series.ID {
+		t.Fatalf("作品目录未挂到合集容器下: %q", work.TargetParentID)
+	}
+}

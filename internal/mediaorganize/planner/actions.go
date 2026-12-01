@@ -90,7 +90,6 @@ func (p *Planner) ensureWorkDirAction(
 		parentRef = p.applyContainerDirs(parentRef, key, items)
 	} else {
 		categoryAncestors := p.categoryAncestors(key, items)
-		categoryAncestors = appendMissingContainers(categoryAncestors, p.containerAncestors(key, items))
 		parentRef = p.buildTargetCategoryParentRef(categoryAncestors)
 	}
 	ref := p.ensureDirAction(parentRef, workDirName)
@@ -143,26 +142,6 @@ func (p *Planner) containerAncestors(key groupKey, items []batchEntry) []rules.A
 	return out
 }
 
-// appendMissingContainers 把还没出现在分类链里的合集容器按顺序补到末尾。
-func appendMissingContainers(base, containers []rules.Ancestor) []rules.Ancestor {
-	if len(containers) == 0 {
-		return base
-	}
-	for _, container := range containers {
-		found := false
-		for _, anc := range base {
-			if anc.ID == container.ID || anc.Name == container.Name {
-				found = true
-				break
-			}
-		}
-		if !found {
-			base = append(base, container)
-		}
-	}
-	return base
-}
-
 func (p *Planner) categoryAncestors(key groupKey, items []batchEntry) []rules.Ancestor {
 	if len(items) == 0 {
 		return nil
@@ -181,9 +160,11 @@ func (p *Planner) categoryAncestors(key groupKey, items []batchEntry) []rules.An
 	if key.dirID != "" {
 		return out
 	}
+	// 散落文件：只重建通用媒体目录与合集容器，作品名目录（如「某某 (2020)」）不重建。
+	// 容器按原顺序保留，避免「容器/电影」这类结构被调换层级。
 	filtered := make([]rules.Ancestor, 0)
 	for _, anc := range out {
-		if rules.IsGenericMediaDir(anc.Name) {
+		if rules.IsGenericMediaDir(anc.Name) || rules.IsCollectionContainerDir(anc.Name) {
 			filtered = append(filtered, anc)
 		}
 	}

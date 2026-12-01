@@ -180,7 +180,7 @@ func (p *Planner) planGroupWithMatch(
 
 	promotedMovieParent := ""
 	promotedMoveTarget := ""
-	if key.mediaKind == "movie" && len(items) > 0 {
+	if key.mediaKind == "movie" && key.dirID != "" && len(items) > 0 {
 		sampleAncestors := items[0].ancestors
 		promotedMovieParent = rules.GetPromotedMovieParentID(sampleAncestors, key.dirID, p.parentID, p.scannedDirParents)
 		if classificationDecision.Applied {
