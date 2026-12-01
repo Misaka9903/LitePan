@@ -136,3 +136,83 @@ func TestPrepareRunRejectsRunningTaskAndReleasesAfterFinish(t *testing.T) {
 		t.Errorf("不存在的任务错误信息异常: %v", err)
 	}
 }
+
+// 预览里手动改名后，冲突跳过状态要清掉，否则改了名字执行时还是跳过。
+func TestUpdatePlanActionResetsSkippedConflict(t *testing.T) {
+	const taskID = "plan-edit-conflict"
+	svc, _ := newPlanTestService(t, taskID)
+
+	plan := &Plan{TaskID: taskID, Actions: []PlanAction{{
+		ID:         "a1",
+		Kind:       ActionKindRelocate,
+		SourceID:   "f1",
+		SourceName: "教父3 - The Godfather Part III (1990) [2160p].mkv",
+		TargetName: "教父3 - The Godfather Part III.1990.2160p.mkv",
+		Status:     "skipped",
+		Error:      "与「另一份」的目标名相同（教父3 - The Godfather Part III.1990.2160p.mkv）",
+		Metadata:   map[string]any{"target_name_conflict": true, "conflict_with": "另一份"},
+	}}, Skipped: []map[string]any{{
+		"file_id":   "f1",
+		"file_name": "教父3 - The Godfather Part III (1990) [2160p].mkv",
+		"reason":    "与「另一份」的目标名相同",
+	}}}
+	if err := svc.savePlan(taskID, plan); err != nil {
+		t.Fatalf("savePlan: %v", err)
+	}
+
+	res, err := svc.UpdatePlanAction(taskID, "a1", "教父3 - The Godfather Part III.1990.2160p（普通版）.mkv")
+	if err != nil {
+		t.Fatalf("UpdatePlanAction: %v", err)
+	}
+	if changed, _ := res["changed"].(bool); !changed {
+		t.Fatalf("应记录为已修改: %+v", res)
+	}
+
+	saved, err := svc.loadPlan(taskID)
+	if err != nil {
+		t.Fatalf("loadPlan: %v", err)
+	}
+	a := saved.Actions[0]
+	if a.Status != "" || a.Error != "" {
+		t.Fatalf("改名后应回到待执行, status=%q error=%q", a.Status, a.Error)
+	}
+	if _, ok := a.Metadata["target_name_conflict"]; ok {
+		t.Fatalf("冲突标记应被清掉: %#v", a.Metadata)
+	}
+	if _, ok := a.Metadata["conflict_with"]; ok {
+		t.Fatalf("conflict_with 应被清掉: %#v", a.Metadata)
+	}
+	if len(saved.Skipped) != 0 {
+		t.Fatalf("已跳过列表里该文件应被移除: %#v", saved.Skipped)
+	}
+	if a.TargetName != "教父3 - The Godfather Part III.1990.2160p（普通版）.mkv" {
+		t.Fatalf("目标名未更新: %q", a.TargetName)
+	}
+}
+
+// 删除动作后，对应的「已跳过」记录也要清掉，避免预览里留着不存在文件的记录。
+func TestDeletePlanActionDropsSkippedRecord(t *testing.T) {
+	const taskID = "plan-delete-skip"
+	svc, _ := newPlanTestService(t, taskID)
+
+	plan := &Plan{TaskID: taskID, Actions: []PlanAction{
+		{ID: "a1", Kind: ActionKindRelocate, SourceID: "f1", Status: "skipped"},
+		{ID: "a2", Kind: ActionKindRelocate, SourceID: "f2"},
+	}, Skipped: []map[string]any{
+		{"file_id": "f1", "file_name": "a.mkv", "reason": "与「b.mkv」的目标名相同"},
+		{"file_id": "f9", "file_name": "c.mkv", "reason": "已整理"},
+	}}
+	if err := svc.savePlan(taskID, plan); err != nil {
+		t.Fatalf("savePlan: %v", err)
+	}
+	if _, err := svc.DeletePlanAction(taskID, "a1"); err != nil {
+		t.Fatalf("DeletePlanAction: %v", err)
+	}
+	saved, err := svc.loadPlan(taskID)
+	if err != nil {
+		t.Fatalf("loadPlan: %v", err)
+	}
+	if len(saved.Skipped) != 1 || saved.Skipped[0]["file_id"] != "f9" {
+		t.Fatalf("应只保留 f9 的跳过记录, 实际 %#v", saved.Skipped)
+	}
+}

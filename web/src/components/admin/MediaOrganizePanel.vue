@@ -953,6 +953,12 @@ async function commitPlanActionEdit(action: MediaOrganizePlanAction) {
     action.target_name = result.action?.target_name || newName;
     if (!action.metadata) action.metadata = {};
     action.metadata.edited = true;
+    // 后端改名会清掉跳过/冲突状态，本地同步一下，避免角标和提示残留。
+    action.status = "";
+    action.error = "";
+    delete action.metadata.target_name_conflict;
+    delete action.metadata.conflict_with;
+    preview.skipped.value = preview.skipped.value.filter((s) => String(s.file_id ?? "") !== action.source_id);
     cancelPlanActionEdit();
   } catch (e) {
     toast.error(getApiErrorMessage(e, "保存失败"));
@@ -978,6 +984,7 @@ async function removePlanAction(action: MediaOrganizePlanAction) {
   try {
     await deleteMediaOrganizePlanAction(taskId, action.id);
     preview.relocates.value = preview.relocates.value.filter((a) => a.id !== action.id);
+    preview.skipped.value = preview.skipped.value.filter((s) => String(s.file_id ?? "") !== action.source_id);
   } catch (e) {
     toast.error(getApiErrorMessage(e, "删除失败"));
   }
@@ -1006,7 +1013,11 @@ async function removePlanGroup(group: PlanGroup) {
       toRemove.map((a) => a.id),
     );
     const removedSet = new Set(result.removed ?? []);
+    const removedSources = new Set(
+      toRemove.filter((a) => removedSet.has(a.id)).map((a) => a.source_id).filter(Boolean),
+    );
     preview.relocates.value = preview.relocates.value.filter((a) => !removedSet.has(a.id));
+    preview.skipped.value = preview.skipped.value.filter((s) => !removedSources.has(String(s.file_id ?? "")));
     toast.success(`已移除 ${removedSet.size} 项`);
   } catch (e) {
     toast.error(getApiErrorMessage(e, "移除失败"));

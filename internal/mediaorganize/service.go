@@ -434,6 +434,22 @@ func (s *Service) UpdatePlanAction(taskID, actionID, targetName string) (map[str
 		target.Metadata = map[string]any{}
 	}
 	target.Metadata["edited"] = true
+	// 手动改名后重新参与执行：清掉计划阶段给出的跳过状态
+	// （目标同名冲突、目标已存在同名等），否则改了名字也照样被跳过。
+	target.Status = ""
+	target.Error = ""
+	delete(target.Metadata, "target_name_conflict")
+	delete(target.Metadata, "conflict_with")
+	if len(plan.Skipped) > 0 && target.SourceID != "" {
+		kept := plan.Skipped[:0]
+		for _, item := range plan.Skipped {
+			if stringFromAny(item["file_id"]) == target.SourceID {
+				continue
+			}
+			kept = append(kept, item)
+		}
+		plan.Skipped = kept
+	}
 	if err := s.savePlan(taskID, plan); err != nil {
 		return nil, err
 	}
@@ -471,6 +487,8 @@ func (s *Service) DeletePlanAction(taskID, actionID string) (map[string]any, err
 		}
 	}
 	plan.Actions = filtered
+	// 动作删了，它对应的「已跳过」记录也不该再留着。
+	plan.Skipped = dropSkippedBySourceIDs(plan.Skipped, map[string]struct{}{target.SourceID: {}})
 	if err := s.savePlan(taskID, plan); err != nil {
 		return nil, err
 	}
@@ -496,12 +514,16 @@ func (s *Service) DeletePlanActions(taskID string, actionIDs []string) (map[stri
 	}
 	removed := make([]string, 0, len(wanted))
 	removedSet := make(map[string]struct{}, len(wanted))
+	removedSources := make(map[string]struct{}, len(wanted))
 	filtered := make([]PlanAction, 0, len(plan.Actions))
 	for _, action := range plan.Actions {
 		_, selected := wanted[action.ID]
 		if selected && action.Kind == ActionKindRelocate && action.Status != "done" {
 			removed = append(removed, action.ID)
 			removedSet[action.ID] = struct{}{}
+			if action.SourceID != "" {
+				removedSources[action.SourceID] = struct{}{}
+			}
 			continue
 		}
 		filtered = append(filtered, action)
@@ -514,11 +536,28 @@ func (s *Service) DeletePlanActions(taskID string, actionIDs []string) (map[stri
 	}
 	if len(removed) > 0 {
 		plan.Actions = filtered
+		plan.Skipped = dropSkippedBySourceIDs(plan.Skipped, removedSources)
 		if err := s.savePlan(taskID, plan); err != nil {
 			return nil, err
 		}
 	}
 	return map[string]any{"removed": removed, "skipped": skipped}, nil
+}
+
+// dropSkippedBySourceIDs 从计划的「已跳过」列表里移除这些源文件。
+// 动作用户删掉或改名后，对应的跳过记录不该继续显示。
+func dropSkippedBySourceIDs(items []map[string]any, ids map[string]struct{}) []map[string]any {
+	if len(items) == 0 || len(ids) == 0 {
+		return items
+	}
+	kept := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		if _, drop := ids[stringFromAny(item["file_id"])]; drop {
+			continue
+		}
+		kept = append(kept, item)
+	}
+	return kept
 }
 
 func (s *Service) GetLogs(taskID string) []LogEntry {
