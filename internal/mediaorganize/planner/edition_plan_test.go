@@ -82,3 +82,52 @@ func TestNoEditionLabelForPlainMovie(t *testing.T) {
 		}
 	}
 }
+
+// 两个文件目标名相同时，计划阶段就要检出并给出建议（目标目录是本次新建的也要检出）。
+func TestTargetNameConflictReportedInPlan(t *testing.T) {
+	fs := &mockFS{dirs: map[string][]domain.FileItem{
+		"root": {{ID: "src", Name: "电影整理", IsDir: true}, {ID: "trg", Name: "整理完成电影", IsDir: true}},
+		"src":  {{ID: "d_m1", Name: "教父3 (1990)", IsDir: true}},
+		"d_m1": {
+			{ID: "f1", Name: "教父3 (1990) [2160p H.265 TrueHD 5.1].mkv"},
+			{ID: "f2", Name: "教父3 (1990) [2160p H.265 TrueHD 5.1].mkv"},
+		},
+	}}
+	tmdb := &mockTMDB{searchFn: func(q string, _ *int) []map[string]any {
+		return []map[string]any{{"id": 242, "title": "教父3", "release_date": "1990-12-25"}}
+	}}
+	p := planner.New(context.Background(), fs, 1, planner.TaskConfig{
+		TargetDirectoryID: "src", TargetRootID: "trg", ActionType: "move",
+		MediaType: "movie", UseTMDB: true, Recursive: true,
+	}, planner.Settings{"mo_tmdb_api_key": "k"}, "t", tmdb, nil, nil, nil)
+	plan, err := p.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, ok := plan.Diagnostics["target_name_conflicts"]
+	if !ok {
+		t.Fatalf("计划诊断里没有 target_name_conflicts: %#v", plan.Diagnostics)
+	}
+	list, _ := raw.([]map[string]any)
+	if len(list) != 1 {
+		t.Fatalf("冲突组数 = %d, 期望 1: %#v", len(list), raw)
+	}
+	if list[0]["target_name"] == "" || list[0]["kept"] == "" || list[0]["skipped"] == "" {
+		t.Fatalf("冲突记录不完整: %#v", list[0])
+	}
+	var skippedAction *struct{ err string }
+	skipped := 0
+	for i := range plan.Actions {
+		a := &plan.Actions[i]
+		if a.Kind == "relocate" && a.Status == "skipped" {
+			skipped++
+			skippedAction = &struct{ err string }{a.Error}
+		}
+	}
+	if skipped != 1 {
+		t.Fatalf("应跳过 1 个文件, 实际 %d", skipped)
+	}
+	if !strings.Contains(skippedAction.err, "建议给其中一个加版本标注") {
+		t.Fatalf("跳过原因缺少建议: %q", skippedAction.err)
+	}
+}

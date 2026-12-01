@@ -1354,6 +1354,14 @@ defineExpose({
           >
             需手动匹配 <span class="organize-plan-tab-count">{{ preview.needsMatch.value.length }}</span>
           </button>
+          <span
+            v-if="preview.nameConflicts.value.length && preview.activeTab.value === 'plan'"
+            class="organize-plan-tabs-conflict"
+            title="同一目录里两个文件会生成同名，执行时只保留一个"
+            @click="preview.activeTab.value = 'skip'"
+          >
+            {{ preview.nameConflicts.value.length }} 个文件与其它文件目标同名，执行时会被跳过（点这里看，建议改名区分）
+          </span>
           <span v-if="isoPlanCount > 0 && preview.activeTab.value === 'plan'" class="organize-plan-tabs-iso">
             ISO 镜像 {{ isoPlanCount }} 个：未探测，按文件名整理
           </span>
@@ -2076,6 +2084,17 @@ defineExpose({
   margin-left: auto;
   font-size: 12px;
   color: var(--warning);
+}
+
+.organize-plan-tabs-conflict {
+  margin-left: auto;
+  font-size: 12px;
+  color: #f0a020;
+  cursor: pointer;
+}
+
+.organize-plan-tabs-conflict:hover {
+  text-decoration: underline;
 }
 
 .organize-plan-tabs-iso {

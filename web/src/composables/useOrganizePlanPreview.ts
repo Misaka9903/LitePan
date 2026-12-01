@@ -141,6 +141,8 @@ export function useOrganizePlanPreview() {
   const skipped = ref<Array<Record<string, unknown>>>([]);
   const needsMatch = ref<PlanNeedsMatch[]>([]);
   const tmdbStatus = ref("");
+  /** 目标名冲突：同一目标目录里两个文件会生成同名（执行时后者被跳过）。 */
+  const nameConflicts = ref<Array<{ target_name: string; kept: string; skipped: string }>>([]);
   /** 扫描失败的目录；非空表示计划不完整。 */
   const scanFailed = ref<Array<{ id: string; name: string; error: string }>>([]);
   const scannedDirs = ref(0);
@@ -159,6 +161,10 @@ export function useOrganizePlanPreview() {
       ? (rawNeeds as PlanNeedsMatch[]).filter((n) => n && n.group_uid)
       : [];
     tmdbStatus.value = String(plan?.diagnostics?.tmdb_status ?? "");
+    const rawConflicts = plan?.diagnostics?.target_name_conflicts;
+    nameConflicts.value = Array.isArray(rawConflicts)
+      ? (rawConflicts as Array<{ target_name: string; kept: string; skipped: string }>).filter((c) => c && c.target_name)
+      : [];
     const rawFailed = plan?.diagnostics?.scan_failed;
     scanFailed.value = Array.isArray(rawFailed)
       ? (rawFailed as Array<{ id: string; name: string; error: string }>).filter((f) => f && f.id)
@@ -354,6 +360,7 @@ export function useOrganizePlanPreview() {
 
   return {
     relocates,
+    nameConflicts,
     skipped,
     needsMatch,
     tmdbStatus,

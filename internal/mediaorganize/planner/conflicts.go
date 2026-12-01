@@ -196,7 +196,10 @@ func (p *Planner) sortMergeCandidates(conflicts []*moplan.PlanAction, sourceDirI
 }
 
 func (p *Planner) detectTargetNameConflicts() {
-	targetsByDir := map[string][]*moplan.PlanAction{}
+	// 按目标父引用分组：同一 ref 一定指向同一个目录（ensureDirAction 已去重）。
+	// 即使目录是本次新建、解析不到真实 ID，文件之间的同名也要在计划阶段检出并提示。
+	targetsByRef := make(map[string][]*moplan.PlanAction)
+	order := make([]string, 0, len(p.actions))
 	for i := range p.actions {
 		action := &p.actions[i]
 		if action.Kind != moplan.ActionKindRelocate {
@@ -205,23 +208,32 @@ func (p *Planner) detectTargetNameConflicts() {
 		if action.Status == "done" || action.Status == "skipped" || action.Status == "failed" {
 			continue
 		}
-		targetParentID, ok := p.resolveExistingTargetParent(action.TargetParentID)
-		if !ok || targetParentID == "" {
+		ref := strings.TrimSpace(action.TargetParentID)
+		if ref == "" {
 			continue
 		}
-		action.Metadata = ensurePlanMeta(action.Metadata)
-		action.Metadata["_resolved_target_parent_id"] = targetParentID
-		targetsByDir[targetParentID] = append(targetsByDir[targetParentID], action)
+		if _, ok := targetsByRef[ref]; !ok {
+			order = append(order, ref)
+		}
+		targetsByRef[ref] = append(targetsByRef[ref], action)
 	}
-	for parentID, actions := range targetsByDir {
-		items, err := p.files.List(p.ctx, p.accountID, parentID, false)
-		if err != nil {
-			p.log(fmt.Sprintf("[计划] 目标目录同名预检失败: %s - %v（执行时将再次检查）", parentID, err))
-			continue
-		}
+	conflicts := make([]map[string]any, 0)
+	for _, ref := range order {
+		actions := targetsByRef[ref]
 		nameIndex := map[string]string{}
-		for _, item := range items {
-			nameIndex[item.Name] = item.ID
+		if parentID, ok := p.resolveExistingTargetParent(ref); ok && parentID != "" {
+			items, err := p.files.List(p.ctx, p.accountID, parentID, false)
+			if err != nil {
+				p.log(fmt.Sprintf("[计划] 目标目录同名预检失败: %s - %v（执行时将再次检查）", parentID, err))
+			} else {
+				for _, item := range items {
+					nameIndex[item.Name] = item.ID
+				}
+				for _, action := range actions {
+					action.Metadata = ensurePlanMeta(action.Metadata)
+					action.Metadata["_resolved_target_parent_id"] = parentID
+				}
+			}
 		}
 		claimed := map[string]*moplan.PlanAction{}
 		for _, action := range actions {
@@ -230,8 +242,14 @@ func (p *Planner) detectTargetNameConflicts() {
 			}
 			if prev := claimed[action.TargetName]; prev != nil {
 				action.Status = "skipped"
-				action.Error = fmt.Sprintf("另一项也将生成同名「%s」", action.TargetName)
+				action.Error = fmt.Sprintf("与「%s」的目标名相同（%s），执行时只保留一个；建议给其中一个加版本标注后重新生成计划",
+					prev.SourceName, action.TargetName)
 				p.addTargetConflictSkip(action, action.Error)
+				conflicts = append(conflicts, map[string]any{
+					"target_name": action.TargetName,
+					"kept":        prev.SourceName,
+					"skipped":     action.SourceName,
+				})
 				continue
 			}
 			existingID := nameIndex[action.TargetName]
@@ -248,6 +266,10 @@ func (p *Planner) detectTargetNameConflicts() {
 			}
 			claimed[action.TargetName] = action
 		}
+	}
+	if len(conflicts) > 0 && p.diagnostics != nil {
+		p.diagnostics["target_name_conflicts"] = conflicts
+		p.logLine(fmt.Sprintf("[计划] 有 %d 个文件与其它文件目标同名，执行时会被跳过（建议改名区分）", len(conflicts)))
 	}
 }
 
