@@ -638,6 +638,9 @@ onMounted(async () => {
       <span v-if="moveResult && !moveResult.dry_run && moveResult.failed" class="audit-move__failed">
         失败：{{ (moveResult.items ?? []).filter((i) => !i.ok && !i.skipped).map((i) => i.name).join("、") }}
       </span>
+      <span v-if="moveResult && !moveResult.dry_run && (moveResult.clean_errors ?? []).length" class="audit-move__failed">
+        清理空目录失败：{{ (moveResult.clean_errors ?? []).join("；") }}
+      </span>
       <span v-if="moveResult" class="audit-move__result">
         <template v-if="moveResult.dry_run">
           将移动 <b>{{ moveResult.total }}</b> 部 / <b>{{ moveResult.files }}</b> 文件 /
@@ -645,7 +648,9 @@ onMounted(async () => {
           <template v-if="moveResult.would_create">（目标目录将自动创建）</template>
         </template>
         <template v-else>
-          已移动 <b>{{ moveResult.moved }}</b> 部，失败 <b>{{ moveResult.failed }}</b> 部
+          已移动 <b>{{ moveResult.moved }}</b> 部，失败 <b>{{ moveResult.failed }}</b> 部<template
+            v-if="(moveResult.cleaned_dirs ?? []).length"
+          >，清理空目录 <b>{{ (moveResult.cleaned_dirs ?? []).length }}</b> 个</template>
         </template>
       </span>
     </div>

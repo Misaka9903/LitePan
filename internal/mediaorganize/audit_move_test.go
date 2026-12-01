@@ -19,6 +19,8 @@ type fakeMover struct {
 	listErr    error
 	moved      [][]string
 	created    []string
+	deleted    []string
+	deleteErr  error
 	listCalls  int
 }
 
@@ -62,6 +64,26 @@ func (f *fakeMover) CreateFolder(_ context.Context, _ int64, parentID, name stri
 	}
 	f.created = append(f.created, parentID+"/"+name)
 	return &domain.FileItem{ID: "new-" + name, Name: name, IsDir: true}, nil
+}
+
+func (f *fakeMover) DeleteFiles(_ context.Context, _ int64, ids []string, _ string) error {
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
+	for _, id := range ids {
+		for parent, items := range f.state {
+			kept := make([]domain.FileItem, 0, len(items))
+			for _, it := range items {
+				if it.ID == id {
+					continue
+				}
+				kept = append(kept, it)
+			}
+			f.state[parent] = kept
+		}
+		f.deleted = append(f.deleted, id)
+	}
+	return nil
 }
 
 func (f *fakeMover) List(_ context.Context, _ int64, parentID string, _ bool) ([]domain.FileItem, error) {
@@ -398,5 +420,76 @@ func TestMoveAuditGroupInContainerMovedDespiteError(t *testing.T) {
 	}
 	if out.Moved != 1 || out.Failed != 0 {
 		t.Fatalf("moved=%d failed=%d, 期望 1/0", out.Moved, out.Failed)
+	}
+}
+
+// 容器里的作品搬走后容器空了，应被清掉。
+func TestMoveAuditCleansEmptyContainer(t *testing.T) {
+	m := containerMover()
+	out, err := moveAuditGroups(context.Background(),
+		containerReport("阿凡达（系列）/阿凡达 (2009) {tmdb-19995}"), m, AuditMoveRequest{TargetID: "dest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Moved != 1 {
+		t.Fatalf("归集结果 = %+v", out)
+	}
+	if len(out.CleanedDirs) != 1 || out.CleanedDirs[0] != "box" {
+		t.Fatalf("应清掉空容器 box, 实际 %+v", out.CleanedDirs)
+	}
+	if hasChild(m.state["root"], "box") {
+		t.Fatalf("空容器没有被删除")
+	}
+}
+
+// 容器里还有别的作品时不删。
+func TestMoveAuditKeepsNonEmptyContainer(t *testing.T) {
+	m := containerMover()
+	m.addDir("box", "m2", "阿凡达：水之道 (2022) {tmdb-76600}")
+	out, err := moveAuditGroups(context.Background(),
+		containerReport("阿凡达（系列）/阿凡达 (2009) {tmdb-19995}"), m, AuditMoveRequest{TargetID: "dest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.CleanedDirs) != 0 || len(m.deleted) != 0 {
+		t.Fatalf("非空容器不应删除: cleaned=%v deleted=%v", out.CleanedDirs, m.deleted)
+	}
+	if !hasChild(m.state["box"], "m2") {
+		t.Fatalf("容器里的其它作品被误删")
+	}
+}
+
+// 作品直接在体检根下一层时，父目录就是根，永远不动。
+func TestMoveAuditNeverCleansRoot(t *testing.T) {
+	m := moverWithRoot()
+	out, err := moveAuditGroups(context.Background(), badReport(), m, AuditMoveRequest{TargetID: "dest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.deleted) != 0 {
+		t.Fatalf("不应删除体检根: %v", m.deleted)
+	}
+	if len(out.CleanErrors) != 0 {
+		t.Fatalf("清理错误 = %v", out.CleanErrors)
+	}
+}
+
+// 删除空目录失败只记录，不影响归集结果。
+func TestMoveAuditCleanFailureDoesNotFailMove(t *testing.T) {
+	m := containerMover()
+	m.deleteErr = errors.New("990001 删除失败")
+	out, err := moveAuditGroups(context.Background(),
+		containerReport("阿凡达（系列）/阿凡达 (2009) {tmdb-19995}"), m, AuditMoveRequest{TargetID: "dest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Moved != 1 || out.Failed != 0 {
+		t.Fatalf("归集结果被清理失败影响: %+v", out)
+	}
+	if len(out.CleanErrors) != 1 {
+		t.Fatalf("应记录一条清理失败: %v", out.CleanErrors)
+	}
+	if len(out.CleanedDirs) != 0 {
+		t.Fatalf("失败不应记入已清理: %v", out.CleanedDirs)
 	}
 }

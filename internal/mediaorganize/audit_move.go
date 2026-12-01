@@ -2,6 +2,7 @@ package mediaorganize
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -32,6 +33,10 @@ type AuditMoveResult struct {
 	Files       int             `json:"files"`
 	Bytes       int64           `json:"bytes"`
 	Items       []AuditMoveItem `json:"items,omitempty"`
+	// CleanedDirs 是搬完后被清掉的空父目录（「阿凡达（系列）」这类容器）。
+	CleanedDirs []string `json:"cleaned_dirs,omitempty"`
+	// CleanErrors 是清理空父目录时的失败记录，不影响归集结果的成败。
+	CleanErrors []string `json:"clean_errors,omitempty"`
 }
 
 // AuditMoveRequest 是归集移动的入参。
@@ -50,6 +55,7 @@ type auditMover interface {
 	MoveFiles(ctx context.Context, accountID int64, fileIDs []string, targetParentID, sourceParentID string) error
 	CreateFolder(ctx context.Context, accountID int64, parentID, name string) (*domain.FileItem, error)
 	List(ctx context.Context, accountID int64, parentID string, forceRefresh bool) ([]domain.FileItem, error)
+	DeleteFiles(ctx context.Context, accountID int64, fileIDs []string, parentID string) error
 }
 
 // MoveAuditGroups 把体检报告里不合格的剧整部移动到目标目录。
@@ -192,7 +198,52 @@ func moveAuditGroups(ctx context.Context, rep *AuditReport, mover auditMover, re
 		}
 	}
 	reconcileMoves(ctx, mover, rep.Request.AccountID, rootID, parentByID, out)
+	cleanupEmptyParentDirs(ctx, mover, rep.Request.AccountID, rootID, parentByID, out)
 	return out, nil
+}
+
+// emptyDirVerifyDelay 两次确认为空之间的等待：网盘列表有最终一致性延迟，
+// 刚搬完可能还显示旧项，也可能短暂显示为空，等一会儿再看一眼。
+const emptyDirVerifyDelay = 1200 * time.Millisecond
+
+// cleanupEmptyParentDirs 归集完清理被搬空的父目录（整理后的「阿凡达（系列）」容器）。
+// 只处理本次成功搬走的作品的直接父目录，体检根目录本身永远不动；
+// 必须两次确认为空才删，删除失败只记录，不影响归集结果。
+func cleanupEmptyParentDirs(ctx context.Context, mover auditMover, accountID int64, rootID string, parentByID map[string]string, out *AuditMoveResult) {
+	if out == nil {
+		return
+	}
+	seen := make(map[string]bool, len(parentByID))
+	for _, item := range out.Items {
+		if item.Skipped || !item.OK {
+			continue
+		}
+		parentID := parentByID[item.ID]
+		if parentID == "" || parentID == rootID || seen[parentID] {
+			continue
+		}
+		seen[parentID] = true
+		if !auditDirEmpty(ctx, mover, accountID, parentID) {
+			continue
+		}
+		time.Sleep(emptyDirVerifyDelay)
+		if !auditDirEmpty(ctx, mover, accountID, parentID) {
+			continue
+		}
+		if err := mover.DeleteFiles(ctx, accountID, []string{parentID}, rootID); err != nil {
+			out.CleanErrors = append(out.CleanErrors, fmt.Sprintf("清理空目录失败: %v", err))
+			continue
+		}
+		out.CleanedDirs = append(out.CleanedDirs, parentID)
+	}
+}
+
+func auditDirEmpty(ctx context.Context, mover auditMover, accountID int64, dirID string) bool {
+	items, err := mover.List(ctx, accountID, dirID, true)
+	if err != nil {
+		return false
+	}
+	return len(items) == 0
 }
 
 // resolveAuditParentID 把报告里的相对路径（不含体检根名）解析成父目录 ID。

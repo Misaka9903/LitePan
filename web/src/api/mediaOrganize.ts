@@ -459,6 +459,10 @@ export interface MediaAuditMoveResult {
   files: number;
   bytes: number;
   items?: Array<{ id: string; name: string; files: number; bytes: number; ok: boolean; error?: string; skipped?: boolean }>;
+  /** 搬完后清掉的空父目录（如「阿凡达（系列）」容器），只给 id */
+  cleaned_dirs?: string[];
+  /** 清理空目录的失败记录，不影响归集结果 */
+  clean_errors?: string[];
 }
 
 export interface MediaAuditMoveRequest {
