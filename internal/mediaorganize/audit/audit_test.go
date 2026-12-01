@@ -456,3 +456,33 @@ func TestRunSkipTagsAndMixedExt(t *testing.T) {
 		t.Fatalf("跳过标记没生效: missing=%v mixedExt=%v", off.Groups[0].Missing, off.Groups[0].MixedExt)
 	}
 }
+
+// 整理后作品会多一层合集容器（「阿凡达（系列）」），体检按 {tmdb-} 找作品目录，
+// 分组不受容器层影响。
+func TestRunGroupsInsideCollectionContainer(t *testing.T) {
+	required := []string{"screen_size", "video_codec", "audio_codec"}
+	root := dir("整理完成电影", "root",
+		dir("阿凡达（系列）", "box",
+			dir("阿凡达 (2009) {tmdb-19995}", "m1",
+				file("阿凡达.2009.1080p.SDR.H.264.8-bit.24fps.DD 5.1.mkv", 100),
+			),
+			dir("阿凡达：水之道 (2022) {tmdb-76600}", "m2",
+				file("阿凡达：水之道.2022.2160p.HDR10.H.265.10-bit.24fps.TrueHD 7.1 Atmos.mkv", 200),
+			),
+		),
+	)
+	rep := Run(root, Options{Required: required})
+	if rep.TotalGroups != 2 {
+		t.Fatalf("分组数 = %d, 期望 2", rep.TotalGroups)
+	}
+	if rep.BadGroups != 0 {
+		t.Fatalf("不合格分组 = %d, 期望 0", rep.BadGroups)
+	}
+	g := find(t, rep, "阿凡达 (2009) {tmdb-19995}")
+	if g.ID != "m1" {
+		t.Fatalf("分组 ID = %q, 期望 m1", g.ID)
+	}
+	if g.Path != "阿凡达（系列）/阿凡达 (2009) {tmdb-19995}" {
+		t.Fatalf("分组路径 = %q", g.Path)
+	}
+}
