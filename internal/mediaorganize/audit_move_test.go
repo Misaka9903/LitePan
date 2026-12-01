@@ -314,3 +314,89 @@ func TestMoveAuditGroupsHonoursSelection(t *testing.T) {
 		t.Fatalf("移动清单不对: %+v", out.Items)
 	}
 }
+
+func containerReport(path string) *AuditReport {
+	return &AuditReport{
+		ID: "audit_c",
+		Request: AuditRequest{
+			AccountID: 1,
+			RootID:    "root",
+			Unit:      auditUnitShow,
+		},
+		Groups: []AuditGroup{{
+			ID:    "m1",
+			Name:  "阿凡达 (2009) {tmdb-19995}",
+			Path:  path,
+			Files: 1,
+			Bytes: 10,
+		}},
+	}
+}
+
+func containerMover() *fakeMover {
+	m := newFakeMover()
+	m.addDir("root", "box", "阿凡达（系列）")
+	m.addDir("box", "m1", "阿凡达 (2009) {tmdb-19995}")
+	m.addDir("root", "dest", "待整理")
+	return m
+}
+
+func hasChild(items []domain.FileItem, id string) bool {
+	for _, it := range items {
+		if it.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// 作品在合集容器里时，归集后要能正确判成功（不能因为只列根目录就当成「已搬走」）。
+func TestMoveAuditGroupInContainerMoved(t *testing.T) {
+	m := containerMover()
+	out, err := moveAuditGroups(context.Background(),
+		containerReport("阿凡达（系列）/阿凡达 (2009) {tmdb-19995}"), m, AuditMoveRequest{TargetID: "dest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Moved != 1 || out.Failed != 0 {
+		t.Fatalf("moved=%d failed=%d, 期望 1/0", out.Moved, out.Failed)
+	}
+	if hasChild(m.state["box"], "m1") {
+		t.Fatalf("作品仍在容器里")
+	}
+	if !hasChild(m.state["dest"], "m1") {
+		t.Fatalf("作品没有进入目标目录")
+	}
+}
+
+// 移动失败且目录仍在容器里时必须判失败，不能被误判成已搬走。
+func TestMoveAuditGroupInContainerFailed(t *testing.T) {
+	m := containerMover()
+	m.moveErr = errors.New("990001 操作失败")
+	out, err := moveAuditGroups(context.Background(),
+		containerReport("阿凡达（系列）/阿凡达 (2009) {tmdb-19995}"), m, AuditMoveRequest{TargetID: "dest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Moved != 0 || out.Failed != 1 {
+		t.Fatalf("moved=%d failed=%d, 期望 0/1", out.Moved, out.Failed)
+	}
+	if !hasChild(m.state["box"], "m1") {
+		t.Fatalf("测试数据异常：作品应仍在容器里")
+	}
+}
+
+// 接口报错但实际已搬走（115 异步队列常见）时判成功。
+func TestMoveAuditGroupInContainerMovedDespiteError(t *testing.T) {
+	m := containerMover()
+	m.moveErr = errors.New("990001 操作失败")
+	m.applyOnErr = true
+	out, err := moveAuditGroups(context.Background(),
+		containerReport("阿凡达（系列）/阿凡达 (2009) {tmdb-19995}"), m, AuditMoveRequest{TargetID: "dest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Moved != 1 || out.Failed != 0 {
+		t.Fatalf("moved=%d failed=%d, 期望 1/0", out.Moved, out.Failed)
+	}
+}

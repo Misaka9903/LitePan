@@ -39,7 +39,8 @@ type Options struct {
 	Required []string
 	// Exts 参与判定的扩展名，分号分隔；空串用默认值。
 	Exts string
-	// Unit 归集粒度："show" 以根目录下一层为一组（默认），"season" 以含文件的目录各成一组。
+	// Unit 归集粒度："show" 以作品目录（最近的 {tmdb-} 目录）为一组，整理后作品可能位于合集容器内；
+	// "season" 以含文件的目录各成一组。
 	Unit string
 	// CollectEpisodes 为 true 时顺带收集每季的集号（供剧集完整性比对用），不产生额外请求。
 	CollectEpisodes bool
@@ -82,7 +83,7 @@ type Variant struct {
 
 // Group 是归集单位：一部剧（Unit=show）或一季目录（Unit=season）。
 type Group struct {
-	// ID 是归集单位的目录 file id（Unit=show 时为根目录下一层的目录）。
+	// ID 是归集单位的目录 file id（Unit=show 时为作品目录，整理后可能嵌在「XXX（系列）」容器里）。
 	ID      string   `json:"id"`
 	Name    string   `json:"name"`
 	Path    string   `json:"path"`

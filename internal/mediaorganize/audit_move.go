@@ -53,7 +53,8 @@ type auditMover interface {
 }
 
 // MoveAuditGroups 把体检报告里不合格的剧整部移动到目标目录。
-// 只处理 Unit=show 的报告：报告里的 Group.ID 是根目录下一层，其父目录即体检根目录。
+// 只处理 Unit=show 的报告：报告里的 Group.ID 是作品目录，整理后可能嵌在合集容器里，
+// 父目录按 Group.Path 现解析（见 resolveAuditParentID）。
 func (s *Service) MoveAuditGroups(ctx context.Context, id string, req AuditMoveRequest) (*AuditMoveResult, error) {
 	rep, ok := s.GetAudit(id)
 	if !ok {
@@ -139,6 +140,20 @@ func moveAuditGroups(ctx context.Context, rep *AuditReport, mover auditMover, re
 		out.TargetID = targetID
 	}
 
+	// 归集的是作品目录，整理后它可能在合集容器里（「阿凡达（系列）/阿凡达 (2009) {…}」）。
+	// 先按报告里的相对路径解析出每部的父目录：移动时用它做源父目录，
+	// 核对成败时也按它列原目录——否则只列根目录下一层，容器里的失败会被误判成功。
+	parentByID := make(map[string]string, len(bad))
+	pathCache := map[string]string{}
+	for _, g := range bad {
+		if g.ID == "" || g.ID == rootID {
+			continue
+		}
+		if parentID, ok := resolveAuditParentID(ctx, mover, rep.Request.AccountID, rootID, g.Path, pathCache); ok {
+			parentByID[g.ID] = parentID
+		}
+	}
+
 	for _, g := range bad {
 		item := AuditMoveItem{ID: g.ID, Name: g.Name, Files: g.Files, Bytes: g.Bytes}
 		if g.ID == "" {
@@ -158,20 +173,69 @@ func moveAuditGroups(ctx context.Context, rep *AuditReport, mover auditMover, re
 			item.OK = true
 			out.Skipped++
 			out.Items = append(out.Items, item)
-		} else if err := moveWithRetry(ctx, mover, rep.Request.AccountID, g.ID, targetID, rootID); err != nil {
-			item.Error = err.Error()
-			out.Failed++
-			out.Items = append(out.Items, item)
 		} else {
-			item.OK = true
-			out.Moved++
-			out.Files += g.Files
-			out.Bytes += g.Bytes
-			out.Items = append(out.Items, item)
+			sourceID := parentByID[g.ID]
+			if sourceID == "" {
+				sourceID = rootID
+			}
+			if err := moveWithRetry(ctx, mover, rep.Request.AccountID, g.ID, targetID, sourceID); err != nil {
+				item.Error = err.Error()
+				out.Failed++
+				out.Items = append(out.Items, item)
+			} else {
+				item.OK = true
+				out.Moved++
+				out.Files += g.Files
+				out.Bytes += g.Bytes
+				out.Items = append(out.Items, item)
+			}
 		}
 	}
-	reconcileMoves(ctx, mover, rep.Request.AccountID, rootID, out)
+	reconcileMoves(ctx, mover, rep.Request.AccountID, rootID, parentByID, out)
 	return out, nil
+}
+
+// resolveAuditParentID 把报告里的相对路径（不含体检根名）解析成父目录 ID。
+// 路径只有一层时父目录就是体检根目录本身；解析失败返回 false，调用方回退旧行为。
+func resolveAuditParentID(ctx context.Context, mover auditMover, accountID int64, rootID, relPath string, cache map[string]string) (string, bool) {
+	segs := strings.Split(strings.Trim(relPath, "/"), "/")
+	if len(segs) <= 1 || strings.TrimSpace(segs[0]) == "" {
+		return rootID, true
+	}
+	cur := rootID
+	acc := ""
+	for _, seg := range segs[:len(segs)-1] {
+		seg = strings.TrimSpace(seg)
+		if seg == "" {
+			continue
+		}
+		if acc == "" {
+			acc = seg
+		} else {
+			acc += "/" + seg
+		}
+		if id, ok := cache[acc]; ok {
+			cur = id
+			continue
+		}
+		items, err := mover.List(ctx, accountID, cur, true)
+		if err != nil {
+			return "", false
+		}
+		found := ""
+		for _, it := range items {
+			if it.IsDir && it.Name == seg {
+				found = it.ID
+				break
+			}
+		}
+		if found == "" {
+			return "", false
+		}
+		cache[acc] = found
+		cur = found
+	}
+	return cur, true
 }
 
 // reconcileMoves 以「结果」为准修正每部剧的成败。
@@ -179,18 +243,34 @@ func moveAuditGroups(ctx context.Context, rep *AuditReport, mover auditMover, re
 // 115 的移动是异步队列，返回的 990019 之类的错误经常和你请求的那一条对不上：
 // 真机上见过「报失败但已移动」和「报成功但没动」。所以移动完重新列一次源目录，
 // 按目录是否还在原处来判定，接口说了什么只当参考。
-func reconcileMoves(ctx context.Context, mover auditMover, accountID int64, rootID string, out *AuditMoveResult) {
+func reconcileMoves(ctx context.Context, mover auditMover, accountID int64, rootID string, parentByID map[string]string, out *AuditMoveResult) {
 	if out == nil || len(out.Items) == 0 {
 		return
 	}
-	items, err := mover.List(ctx, accountID, rootID, true)
-	if err != nil {
-		return
-	}
-	still := make(map[string]struct{}, len(items))
-	for _, it := range items {
-		if it.IsDir {
-			still[it.ID] = struct{}{}
+	still := make(map[string]struct{}, len(out.Items))
+	listed := make(map[string]bool, len(parentByID)+1)
+	for i := range out.Items {
+		it := &out.Items[i]
+		if it.Skipped {
+			continue
+		}
+		parentID := parentByID[it.ID]
+		if parentID == "" {
+			parentID = rootID
+		}
+		if listed[parentID] {
+			continue
+		}
+		listed[parentID] = true
+		items, err := mover.List(ctx, accountID, parentID, true)
+		if err != nil {
+			// 列原目录失败时不改判，保留接口结果。
+			return
+		}
+		for _, cur := range items {
+			if cur.IsDir {
+				still[cur.ID] = struct{}{}
+			}
 		}
 	}
 
