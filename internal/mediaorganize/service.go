@@ -488,7 +488,9 @@ func (s *Service) DeletePlanAction(taskID, actionID string) (map[string]any, err
 	}
 	plan.Actions = filtered
 	// 动作删了，它对应的「已跳过」记录也不该再留着。
-	plan.Skipped = dropSkippedBySourceIDs(plan.Skipped, map[string]struct{}{target.SourceID: {}})
+	if target.SourceID != "" {
+		plan.Skipped = dropSkippedBySourceIDs(plan.Skipped, map[string]struct{}{target.SourceID: {}})
+	}
 	if err := s.savePlan(taskID, plan); err != nil {
 		return nil, err
 	}
