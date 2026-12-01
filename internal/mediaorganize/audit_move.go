@@ -154,7 +154,8 @@ func moveAuditGroups(ctx context.Context, rep *AuditReport, mover auditMover, re
 	parentNameByID := make(map[string]string, len(bad))
 	pathCache := map[string]string{}
 	for _, g := range bad {
-		if g.ID == "" || g.ID == rootID {
+		// 空 ID、根目录本身、以及就是目标目录的那条都会在移动时跳过，不必解析。
+		if g.ID == "" || g.ID == rootID || g.ID == targetID {
 			continue
 		}
 		if parentID, parentName, ok := resolveAuditParentID(ctx, mover, rep.Request.AccountID, rootID, g.Path, pathCache); ok {
