@@ -63,7 +63,9 @@ func (f *fakeMover) CreateFolder(_ context.Context, _ int64, parentID, name stri
 		return nil, f.createErr
 	}
 	f.created = append(f.created, parentID+"/"+name)
-	return &domain.FileItem{ID: "new-" + name, Name: name, IsDir: true}, nil
+	item := domain.FileItem{ID: "new-" + name, Name: name, IsDir: true}
+	f.state[parentID] = append(f.state[parentID], item)
+	return &item, nil
 }
 
 func (f *fakeMover) DeleteFiles(_ context.Context, _ int64, ids []string, _ string) error {
@@ -386,8 +388,11 @@ func TestMoveAuditGroupInContainerMoved(t *testing.T) {
 	if hasChild(m.state["box"], "m1") {
 		t.Fatalf("作品仍在容器里")
 	}
-	if !hasChild(m.state["dest"], "m1") {
-		t.Fatalf("作品没有进入目标目录")
+	if !hasChild(m.state["dest"], "new-阿凡达（系列）") {
+		t.Fatalf("目标目录下没有重建合集容器")
+	}
+	if !hasChild(m.state["new-阿凡达（系列）"], "m1") {
+		t.Fatalf("作品没有进入目标下的合集容器")
 	}
 }
 
@@ -547,5 +552,46 @@ func TestMoveAuditKeepsContainerWhenSiblingFailed(t *testing.T) {
 	// 两部都搬走后容器空了，应当清理。
 	if len(out.CleanedDirs) != 1 {
 		t.Fatalf("容器空了应清理: %+v", out.CleanedDirs)
+	}
+}
+
+// 目标里已有同名容器时复用，不重复创建。
+func TestMoveAuditReusesTargetContainer(t *testing.T) {
+	m := containerMover()
+	m.addDir("dest", "existing_box", "阿凡达（系列）")
+	out, err := moveAuditGroups(context.Background(),
+		containerReport("阿凡达（系列）/阿凡达 (2009) {tmdb-19995}"), m, AuditMoveRequest{TargetID: "dest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Moved != 1 {
+		t.Fatalf("归集结果 = %+v", out)
+	}
+	if !hasChild(m.state["existing_box"], "m1") {
+		t.Fatalf("作品没有进入已存在的容器")
+	}
+	for _, c := range m.created {
+		if c == "dest/阿凡达（系列）" {
+			t.Fatalf("不应重复创建同名容器: %v", m.created)
+		}
+	}
+}
+
+// 父目录不是合集容器（普通分类目录）时不建子目录，直接搬到目标。
+func TestMoveAuditNoContainerForPlainParent(t *testing.T) {
+	m := newFakeMover()
+	m.addDir("root", "cat", "科幻")
+	m.addDir("cat", "m1", "阿凡达 (2009) {tmdb-19995}")
+	m.addDir("root", "dest", "待整理")
+	out, err := moveAuditGroups(context.Background(),
+		containerReport("科幻/阿凡达 (2009) {tmdb-19995}"), m, AuditMoveRequest{TargetID: "dest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Moved != 1 {
+		t.Fatalf("归集结果 = %+v", out)
+	}
+	if !hasChild(m.state["dest"], "m1") {
+		t.Fatalf("普通父目录不应在目标下建子目录")
 	}
 }

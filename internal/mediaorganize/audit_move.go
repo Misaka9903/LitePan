@@ -166,6 +166,7 @@ func moveAuditGroups(ctx context.Context, rep *AuditReport, mover auditMover, re
 		}
 	}
 
+	targetContainerCache := make(map[string]string, 4)
 	for _, g := range bad {
 		item := AuditMoveItem{ID: g.ID, Name: g.Name, Files: g.Files, Bytes: g.Bytes}
 		if g.ID == "" {
@@ -190,7 +191,17 @@ func moveAuditGroups(ctx context.Context, rep *AuditReport, mover auditMover, re
 			if sourceID == "" {
 				sourceID = rootID
 			}
-			if err := moveWithRetry(ctx, mover, rep.Request.AccountID, g.ID, targetID, sourceID); err != nil {
+			// 作品原本在合集容器里时，在目标目录下重建同名容器再搬进去：
+			// 否则它变成扁平结构，下次整理会把「XXX（系列）」这一层丢掉。
+			destID := targetID
+			if parentID := parentByID[g.ID]; parentID != "" {
+				if name := parentNameByID[parentID]; rules.IsCollectionContainerDir(name) {
+					if id := ensureAuditTargetContainer(ctx, mover, rep.Request.AccountID, targetID, name, targetContainerCache); id != "" {
+						destID = id
+					}
+				}
+			}
+			if err := moveWithRetry(ctx, mover, rep.Request.AccountID, g.ID, destID, sourceID); err != nil {
 				item.Error = err.Error()
 				out.Failed++
 				out.Items = append(out.Items, item)
@@ -206,6 +217,28 @@ func moveAuditGroups(ctx context.Context, rep *AuditReport, mover auditMover, re
 	reconcileMoves(ctx, mover, rep.Request.AccountID, rootID, parentByID, out)
 	cleanupEmptyParentDirs(ctx, mover, rep.Request.AccountID, rootID, targetID, parentByID, parentNameByID, out)
 	return out, nil
+}
+
+// ensureAuditTargetContainer 返回目标目录下名为 name 的子目录，不存在就建。
+// 同一批里同名容器只查一次建一次；失败时返回空串，调用方退回直接用目标目录。
+func ensureAuditTargetContainer(ctx context.Context, mover auditMover, accountID int64, targetID, name string, cache map[string]string) string {
+	if id, ok := cache[name]; ok {
+		return id
+	}
+	if items, err := mover.List(ctx, accountID, targetID, true); err == nil {
+		for _, it := range items {
+			if it.IsDir && it.Name == name {
+				cache[name] = it.ID
+				return it.ID
+			}
+		}
+	}
+	created, err := mover.CreateFolder(ctx, accountID, targetID, name)
+	if err != nil || created == nil || created.ID == "" {
+		return ""
+	}
+	cache[name] = created.ID
+	return created.ID
 }
 
 // emptyDirVerifyDelay 两次确认为空之间的等待：网盘列表有最终一致性延迟，
