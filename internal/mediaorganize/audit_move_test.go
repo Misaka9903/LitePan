@@ -434,8 +434,8 @@ func TestMoveAuditCleansEmptyContainer(t *testing.T) {
 	if out.Moved != 1 {
 		t.Fatalf("归集结果 = %+v", out)
 	}
-	if len(out.CleanedDirs) != 1 || out.CleanedDirs[0] != "box" {
-		t.Fatalf("应清掉空容器 box, 实际 %+v", out.CleanedDirs)
+	if len(out.CleanedDirs) != 1 || out.CleanedDirs[0] != "阿凡达（系列）" {
+		t.Fatalf("应清掉空容器「阿凡达（系列）」, 实际 %+v", out.CleanedDirs)
 	}
 	if hasChild(m.state["root"], "box") {
 		t.Fatalf("空容器没有被删除")
@@ -491,5 +491,61 @@ func TestMoveAuditCleanFailureDoesNotFailMove(t *testing.T) {
 	}
 	if len(out.CleanedDirs) != 0 {
 		t.Fatalf("失败不应记入已清理: %v", out.CleanedDirs)
+	}
+}
+
+// 父目录是通用媒体目录（电影/剧集/动漫…）时不清理，保住库的顶层结构。
+func TestMoveAuditSkipsGenericMediaParent(t *testing.T) {
+	m := newFakeMover()
+	m.addDir("root", "cat", "电影")
+	m.addDir("cat", "m1", "阿凡达 (2009) {tmdb-19995}")
+	m.addDir("root", "dest", "待整理")
+	out, err := moveAuditGroups(context.Background(),
+		containerReport("电影/阿凡达 (2009) {tmdb-19995}"), m, AuditMoveRequest{TargetID: "dest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Moved != 1 {
+		t.Fatalf("归集结果 = %+v", out)
+	}
+	if len(out.CleanedDirs) != 0 || len(m.deleted) != 0 {
+		t.Fatalf("通用媒体目录不应删除: cleaned=%v deleted=%v", out.CleanedDirs, m.deleted)
+	}
+	if !hasChild(m.state["root"], "cat") {
+		t.Fatalf("「电影」目录被误删")
+	}
+}
+
+// 父目录正好是本次归集的目标目录时不清理（直接测清理函数，避免构造不现实的移动）。
+func TestCleanupSkipsTargetDir(t *testing.T) {
+	m := newFakeMover()
+	m.addDir("root", "dest", "待整理")
+	out := &AuditMoveResult{Items: []AuditMoveItem{{ID: "m1", OK: true}}}
+	cleanupEmptyParentDirs(context.Background(), m, 1, "root", "dest",
+		map[string]string{"m1": "dest"}, map[string]string{"dest": "待整理"}, out)
+	if len(m.deleted) != 0 || len(out.CleanedDirs) != 0 {
+		t.Fatalf("不应删除归集目标目录: deleted=%v cleaned=%v", m.deleted, out.CleanedDirs)
+	}
+}
+
+// 同一容器里还有一部没搬走时不能删。
+func TestMoveAuditKeepsContainerWhenSiblingFailed(t *testing.T) {
+	m := containerMover()
+	m.addDir("box", "m2", "阿凡达：水之道 (2022) {tmdb-76600}")
+	rep := containerReport("阿凡达（系列）/阿凡达 (2009) {tmdb-19995}")
+	rep.Groups = append(rep.Groups, AuditGroup{
+		ID: "m2", Name: "阿凡达：水之道 (2022) {tmdb-76600}", Path: "阿凡达（系列）/阿凡达：水之道 (2022) {tmdb-76600}", Files: 1,
+	})
+	m.moveErr = nil
+	out, err := moveAuditGroups(context.Background(), rep, m, AuditMoveRequest{TargetID: "dest", GroupIDs: []string{"m1", "m2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Moved != 2 {
+		t.Fatalf("两部都应搬走: %+v", out)
+	}
+	// 两部都搬走后容器空了，应当清理。
+	if len(out.CleanedDirs) != 1 {
+		t.Fatalf("容器空了应清理: %+v", out.CleanedDirs)
 	}
 }

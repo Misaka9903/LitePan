@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"litepan/internal/domain"
+	"litepan/internal/mediaorganize/rules"
 )
 
 // AuditMoveItem 是一部剧的移动结果。
@@ -33,7 +34,7 @@ type AuditMoveResult struct {
 	Files       int             `json:"files"`
 	Bytes       int64           `json:"bytes"`
 	Items       []AuditMoveItem `json:"items,omitempty"`
-	// CleanedDirs 是搬完后被清掉的空父目录（「阿凡达（系列）」这类容器）。
+	// CleanedDirs 是搬完后被清掉的空父目录名（「阿凡达（系列）」这类容器）。
 	CleanedDirs []string `json:"cleaned_dirs,omitempty"`
 	// CleanErrors 是清理空父目录时的失败记录，不影响归集结果的成败。
 	CleanErrors []string `json:"clean_errors,omitempty"`
@@ -150,13 +151,17 @@ func moveAuditGroups(ctx context.Context, rep *AuditReport, mover auditMover, re
 	// 先按报告里的相对路径解析出每部的父目录：移动时用它做源父目录，
 	// 核对成败时也按它列原目录——否则只列根目录下一层，容器里的失败会被误判成功。
 	parentByID := make(map[string]string, len(bad))
+	parentNameByID := make(map[string]string, len(bad))
 	pathCache := map[string]string{}
 	for _, g := range bad {
 		if g.ID == "" || g.ID == rootID {
 			continue
 		}
-		if parentID, ok := resolveAuditParentID(ctx, mover, rep.Request.AccountID, rootID, g.Path, pathCache); ok {
+		if parentID, parentName, ok := resolveAuditParentID(ctx, mover, rep.Request.AccountID, rootID, g.Path, pathCache); ok {
 			parentByID[g.ID] = parentID
+			if parentName != "" {
+				parentNameByID[parentID] = parentName
+			}
 		}
 	}
 
@@ -198,7 +203,7 @@ func moveAuditGroups(ctx context.Context, rep *AuditReport, mover auditMover, re
 		}
 	}
 	reconcileMoves(ctx, mover, rep.Request.AccountID, rootID, parentByID, out)
-	cleanupEmptyParentDirs(ctx, mover, rep.Request.AccountID, rootID, parentByID, out)
+	cleanupEmptyParentDirs(ctx, mover, rep.Request.AccountID, rootID, targetID, parentByID, parentNameByID, out)
 	return out, nil
 }
 
@@ -207,34 +212,66 @@ func moveAuditGroups(ctx context.Context, rep *AuditReport, mover auditMover, re
 const emptyDirVerifyDelay = 1200 * time.Millisecond
 
 // cleanupEmptyParentDirs 归集完清理被搬空的父目录（整理后的「阿凡达（系列）」容器）。
-// 只处理本次成功搬走的作品的直接父目录，体检根目录本身永远不动；
-// 必须两次确认为空才删，删除失败只记录，不影响归集结果。
-func cleanupEmptyParentDirs(ctx context.Context, mover auditMover, accountID int64, rootID string, parentByID map[string]string, out *AuditMoveResult) {
-	if out == nil {
+//
+// 护栏：
+//   - 只处理本次成功搬走的作品的直接父目录，同一父目录只查一次；
+//   - 体检根目录、归集目标目录、通用媒体目录（电影/剧集/动漫…）永远不动；
+//   - 先全部初查，统一等一次延迟后再复确认，两次都为空才删；
+//   - 删除失败只记录，不影响归集结果。
+func cleanupEmptyParentDirs(ctx context.Context, mover auditMover, accountID int64, rootID, targetID string, parentByID, parentNameByID map[string]string, out *AuditMoveResult) {
+	if out == nil || len(parentByID) == 0 {
 		return
 	}
 	seen := make(map[string]bool, len(parentByID))
+	candidates := make([]string, 0, len(parentByID))
 	for _, item := range out.Items {
 		if item.Skipped || !item.OK {
 			continue
 		}
 		parentID := parentByID[item.ID]
-		if parentID == "" || parentID == rootID || seen[parentID] {
+		if parentID == "" || parentID == rootID || parentID == targetID || seen[parentID] {
+			continue
+		}
+		if rules.IsGenericMediaDir(parentNameByID[parentID]) {
 			continue
 		}
 		seen[parentID] = true
-		if !auditDirEmpty(ctx, mover, accountID, parentID) {
+		candidates = append(candidates, parentID)
+	}
+	if len(candidates) == 0 {
+		return
+	}
+
+	empties := make([]string, 0, len(candidates))
+	for _, id := range candidates {
+		if auditDirEmpty(ctx, mover, accountID, id) {
+			empties = append(empties, id)
+		}
+	}
+	if len(empties) == 0 {
+		return
+	}
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(emptyDirVerifyDelay):
+	}
+	for _, id := range empties {
+		if ctx.Err() != nil {
+			return
+		}
+		if !auditDirEmpty(ctx, mover, accountID, id) {
 			continue
 		}
-		time.Sleep(emptyDirVerifyDelay)
-		if !auditDirEmpty(ctx, mover, accountID, parentID) {
+		label := parentNameByID[id]
+		if label == "" {
+			label = id
+		}
+		if err := mover.DeleteFiles(ctx, accountID, []string{id}, rootID); err != nil {
+			out.CleanErrors = append(out.CleanErrors, fmt.Sprintf("清理空目录「%s」失败: %v", label, err))
 			continue
 		}
-		if err := mover.DeleteFiles(ctx, accountID, []string{parentID}, rootID); err != nil {
-			out.CleanErrors = append(out.CleanErrors, fmt.Sprintf("清理空目录失败: %v", err))
-			continue
-		}
-		out.CleanedDirs = append(out.CleanedDirs, parentID)
+		out.CleanedDirs = append(out.CleanedDirs, label)
 	}
 }
 
@@ -248,18 +285,20 @@ func auditDirEmpty(ctx context.Context, mover auditMover, accountID int64, dirID
 
 // resolveAuditParentID 把报告里的相对路径（不含体检根名）解析成父目录 ID。
 // 路径只有一层时父目录就是体检根目录本身；解析失败返回 false，调用方回退旧行为。
-func resolveAuditParentID(ctx context.Context, mover auditMover, accountID int64, rootID, relPath string, cache map[string]string) (string, bool) {
+func resolveAuditParentID(ctx context.Context, mover auditMover, accountID int64, rootID, relPath string, cache map[string]string) (string, string, bool) {
 	segs := strings.Split(strings.Trim(relPath, "/"), "/")
 	if len(segs) <= 1 || strings.TrimSpace(segs[0]) == "" {
-		return rootID, true
+		return rootID, "", true
 	}
 	cur := rootID
 	acc := ""
+	parentName := ""
 	for _, seg := range segs[:len(segs)-1] {
 		seg = strings.TrimSpace(seg)
 		if seg == "" {
 			continue
 		}
+		parentName = seg
 		if acc == "" {
 			acc = seg
 		} else {
@@ -271,7 +310,7 @@ func resolveAuditParentID(ctx context.Context, mover auditMover, accountID int64
 		}
 		items, err := mover.List(ctx, accountID, cur, true)
 		if err != nil {
-			return "", false
+			return "", "", false
 		}
 		found := ""
 		for _, it := range items {
@@ -281,12 +320,12 @@ func resolveAuditParentID(ctx context.Context, mover auditMover, accountID int64
 			}
 		}
 		if found == "" {
-			return "", false
+			return "", "", false
 		}
 		cache[acc] = found
 		cur = found
 	}
-	return cur, true
+	return cur, parentName, true
 }
 
 // reconcileMoves 以「结果」为准修正每部剧的成败。
