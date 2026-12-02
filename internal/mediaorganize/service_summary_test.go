@@ -88,6 +88,18 @@ func TestSummaryPolicySkipsKeepRealConflictsAndFailures(t *testing.T) {
 	}
 }
 
+func TestSummaryTreatsNewExecutorSkipsAsNormal(t *testing.T) {
+	plan := &Plan{Actions: []PlanAction{
+		{Kind: ActionKindRelocate, SourceID: "1", Status: "skipped", Error: "目标已存在同名目录"},
+		{Kind: ActionKindRelocate, SourceID: "2", Status: "skipped", Error: "执行期间覆盖目标已变化"},
+		{Kind: ActionKindRelocate, SourceID: "3", Status: "skipped", Error: "目标同名项是本次整理的源文件"},
+	}}
+	got := summarizePlan(plan, false)
+	if got["normal_skipped"] != 3 || got["abnormal_skipped"] != 0 {
+		t.Fatalf("normal=%v abnormal=%v", got["normal_skipped"], got["abnormal_skipped"])
+	}
+}
+
 func TestSummaryNormalMergeAndFailedAction(t *testing.T) {
 	p := &Plan{Actions: []PlanAction{{Kind: ActionKindRelocate, SourceID: "1", Status: "failed", Error: "移动失败"}}, Skipped: []map[string]any{
 		{"file_id": "1", "reason": "已整理"},

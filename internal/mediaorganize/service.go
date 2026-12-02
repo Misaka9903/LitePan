@@ -1198,6 +1198,9 @@ func isNormalSkip(errText, reason string) bool {
 	// 限定原因格式，避免冲突文件名含“已整理”等字样时被误判。
 	return text == "已整理" || text == "已是目标名" ||
 		text == "目标已存在同名（未开启覆盖）" || text == "执行期间目标已存在同名" ||
+		// 上游 0.5.8 新增：同名目录、覆盖目标在执行期间变化、同名项本身就是本次源文件。
+		text == "目标已存在同名目录" || text == "执行期间覆盖目标已变化" ||
+		text == "目标同名项是本次整理的源文件" ||
 		strings.HasPrefix(text, "已并入「") ||
 		(strings.HasPrefix(text, "已合并到「") &&
 			(strings.HasSuffix(text, "（同一部作品，文件已自动并入，空目录将清理）") ||
