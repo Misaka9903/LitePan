@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"litepan/internal/domain"
 	"litepan/internal/mediaorganize/moplan"
 )
 
@@ -220,15 +221,14 @@ func (p *Planner) detectTargetNameConflicts() {
 	conflicts := make([]map[string]any, 0)
 	for _, ref := range order {
 		actions := targetsByRef[ref]
-		nameIndex := map[string]string{}
+		// 已存在的同名条目（同名目录优先），与执行阶段 moplan.TargetNameConflicts 同一口径。
+		existing := map[string]*domain.FileItem{}
 		if parentID, ok := p.resolveExistingTargetParent(ref); ok && parentID != "" {
-			items, err := p.files.List(p.ctx, p.accountID, parentID, false)
+			items, err := p.listDir(parentID)
 			if err != nil {
 				p.log(fmt.Sprintf("[计划] 目标目录同名预检失败: %s - %v（执行时将再次检查）", parentID, err))
 			} else {
-				for _, item := range items {
-					nameIndex[item.Name] = item.ID
-				}
+				existing = moplan.IndexTargetNames(items)
 				for _, action := range actions {
 					action.Metadata = ensurePlanMeta(action.Metadata)
 					action.Metadata["_resolved_target_parent_id"] = parentID
@@ -255,16 +255,24 @@ func (p *Planner) detectTargetNameConflicts() {
 				})
 				continue
 			}
-			existingID := nameIndex[action.TargetName]
-			if existingID != "" && existingID != action.SourceID {
-				if p.overwriteExisting {
-					action.Metadata = ensurePlanMeta(action.Metadata)
-					action.Metadata["_overwrite_target_id"] = existingID
-				} else {
+			if item := existing[action.TargetName]; item != nil {
+				// 同名目录无法被文件覆盖，即使开启覆盖也跳过。
+				if item.IsDir {
 					action.Status = "skipped"
-					action.Error = "目标已存在同名（未开启覆盖）"
+					action.Error = "目标已存在同名目录"
 					p.addTargetConflictSkip(action, action.Error)
 					continue
+				}
+				if item.ID != "" && item.ID != action.SourceID {
+					if !p.overwriteExisting {
+						action.Status = "skipped"
+						action.Error = "目标已存在同名（未开启覆盖）"
+						p.addTargetConflictSkip(action, action.Error)
+						continue
+					}
+					// 覆盖模式下放行：执行阶段的 prescanConflicts 会重新计算覆盖对象并删除旧文件，
+					// 预览里不写覆盖目标 ID（旧计划字段已无消费者）。
+					_ = item.ID
 				}
 			}
 			claimed[action.TargetName] = action
@@ -309,7 +317,7 @@ func (p *Planner) resolveExistingTargetParent(parentRef string) (string, bool) {
 }
 
 func (p *Planner) findExistingChild(parentID, name string, dirOnly bool) (string, error) {
-	items, err := p.files.List(p.ctx, p.accountID, parentID, false)
+	items, err := p.listDir(parentID)
 	if err != nil {
 		return "", err
 	}

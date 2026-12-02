@@ -22,6 +22,64 @@ func (m *mockFS) List(_ context.Context, _ int64, parentID string, _ bool) ([]do
 	return append([]domain.FileItem(nil), m.dirs[parentID]...), nil
 }
 
+type stalePlanFS struct {
+	mockFS
+	cached    map[string][]domain.FileItem
+	refreshes map[string]int
+}
+
+func (m *stalePlanFS) List(ctx context.Context, accountID int64, dirID string, force bool) ([]domain.FileItem, error) {
+	if force {
+		m.refreshes[dirID]++
+		m.cached[dirID] = m.dirs[dirID]
+	}
+	return append([]domain.FileItem(nil), m.cached[dirID]...), nil
+}
+
+func TestMovePlanRefreshesSourceAndTargetDirectories(t *testing.T) {
+	media := domain.FileItem{ID: "source-file", Name: "The.Matrix.1999.1080p.WEB-DL.H264.mp4"}
+	child := domain.FileItem{ID: "child", Name: "子目录", IsDir: true}
+	fs := &stalePlanFS{
+		mockFS: mockFS{dirs: map[string][]domain.FileItem{
+			"source": {media, child},
+			"target": {{ID: "work", Name: "The Matrix (1999)", IsDir: true}},
+			"work":   {{ID: "current", Name: "The Matrix (1999).mp4"}},
+		}},
+		cached: map[string][]domain.FileItem{
+			"source": {media, child, {ID: "ghost-root", Name: "Interstellar.2014.mp4"}},
+			"child":  {{ID: "ghost-child", Name: "Inception.2010.mp4"}},
+			"work":   {{ID: "ghost-target", Name: "The Matrix (1999).mp4"}},
+		},
+		refreshes: map[string]int{},
+	}
+	p := planner.New(t.Context(), fs, 1, planner.TaskConfig{
+		TargetDirectoryID: "source", TargetRootID: "target", ActionType: "move", MediaType: "movie",
+		Recursive: true, FileExtensions: "mp4", OverwriteExisting: true,
+	}, planner.Settings{"mo_media_tag_order": "[]"}, "fresh-plan", nil, nil, nil, nil)
+	plan, err := p.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"source", "child", "target", "work"} {
+		if fs.refreshes[dir] != 1 {
+			t.Fatalf("目录 %s 应仅强刷一次，实际=%v", dir, fs.refreshes)
+		}
+	}
+	var files int
+	for _, action := range plan.Actions {
+		if action.Kind != moplan.ActionKindRelocate {
+			continue
+		}
+		files++
+		if action.SourceID != media.ID || action.Metadata["_resolved_target_parent_id"] != "work" || action.Status == "skipped" {
+			t.Fatalf("预览应使用当前源文件和当前同名目标：%+v", action)
+		}
+	}
+	if files != 1 {
+		t.Fatalf("已删除的缓存文件不应生成移动动作，移动动作=%d", files)
+	}
+}
+
 type mockTMDB struct {
 	searchFn     func(query string, year *int) []map[string]any
 	searchErr    error
@@ -1423,66 +1481,84 @@ func TestMovePlanSkipsAlreadyOrganizedTVFileWhenTargetExists(t *testing.T) {
 	}
 }
 
-func TestMovePlanMarksOverwriteTargetWhenTargetExists(t *testing.T) {
-	filename := "钢铁森林 (2026) S01E01 [2160p H.265 DDP 5.1].mkv"
-	fs := &mockFS{dirs: map[string][]domain.FileItem{
-		"root": {
-			{ID: "show", Name: "钢铁森林 (2026) {tmdb-281392}", IsDir: true},
-			{ID: "target", Name: "整理目标", IsDir: true},
-		},
-		"show":           {{ID: "season1", Name: "Season 01", IsDir: true}},
-		"season1":        {{ID: "ep01", Name: filename}},
-		"target":         {{ID: "target_show", Name: "钢铁森林 (2026) {tmdb-281392}", IsDir: true}},
-		"target_show":    {{ID: "target_season1", Name: "Season 01", IsDir: true}},
-		"target_season1": {{ID: "existing_ep01", Name: "钢铁森林.2026.S01E01.2160p.H.265.DDP 5.1.mkv"}},
-	}}
-	p := planner.New(
-		context.Background(),
-		fs,
-		1,
-		planner.TaskConfig{
-			TargetDirectoryID: "root",
-			TargetRootID:      "target",
-			ActionType:        "move",
-			MediaType:         "auto",
-			RenameMarker:      "off",
-			UseTMDB:           true,
-			Recursive:         true,
-		},
-		planner.Settings{"mo_tmdb_api_key": "test-key", "mo_overwrite_existing": true},
-		"task-test",
-		&mockTMDB{
-			lookupFn: func(id string) map[string]any {
-				if id == "281392" {
-					return map[string]any{"id": 281392, "name": "钢铁森林", "original_name": "钢铁森林", "first_air_date": "2026-01-01"}
+func TestMovePlanAllowsOverwritingOnlyFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		isDir bool
+	}{
+		{name: "同名文件可覆盖"},
+		{name: "同名目录跳过", isDir: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			filename := "钢铁森林 (2026) S01E01 [2160p H.265 DDP 5.1].mkv"
+			// 目标名按本项目命名规则（点分隔、无方括号）生成。
+			targetName := "钢铁森林.2026.S01E01.2160p.H.265.DDP 5.1.mkv"
+			fs := &mockFS{dirs: map[string][]domain.FileItem{
+				"root": {
+					{ID: "show", Name: "钢铁森林 (2026) {tmdb-281392}", IsDir: true},
+					{ID: "target", Name: "整理目标", IsDir: true},
+				},
+				"show":           {{ID: "season1", Name: "Season 01", IsDir: true}},
+				"season1":        {{ID: "ep01", Name: filename}},
+				"target":         {{ID: "target_show", Name: "钢铁森林 (2026) {tmdb-281392}", IsDir: true}},
+				"target_show":    {{ID: "target_season1", Name: "Season 01", IsDir: true}},
+				"target_season1": {{ID: "existing_ep01", Name: targetName, IsDir: tc.isDir}},
+			}}
+			p := planner.New(
+				context.Background(),
+				fs,
+				1,
+				planner.TaskConfig{
+					TargetDirectoryID: "root",
+					TargetRootID:      "target",
+					ActionType:        "move",
+					MediaType:         "auto",
+					RenameMarker:      "off",
+					UseTMDB:           true,
+					Recursive:         true,
+				},
+				planner.Settings{"mo_tmdb_api_key": "test-key", "mo_overwrite_existing": true},
+				"task-test",
+				&mockTMDB{
+					lookupFn: func(id string) map[string]any {
+						if id == "281392" {
+							return map[string]any{"id": 281392, "name": "钢铁森林", "original_name": "钢铁森林", "first_air_date": "2026-01-01"}
+						}
+						return nil
+					},
+				},
+				func(string) {},
+				nil,
+				func() error { return nil },
+			)
+			plan, err := p.Build()
+			if err != nil {
+				t.Fatal(err)
+			}
+			fileIdx := -1
+			for i := range plan.Actions {
+				if plan.Actions[i].SourceID == "ep01" {
+					fileIdx = i
+					break
 				}
-				return nil
-			},
-		},
-		func(string) {},
-		nil,
-		func() error { return nil },
-	)
-	plan, err := p.Build()
-	if err != nil {
-		t.Fatal(err)
-	}
-	fileIdx := -1
-	for i := range plan.Actions {
-		if plan.Actions[i].SourceID == "ep01" {
-			fileIdx = i
-			break
-		}
-	}
-	if fileIdx < 0 {
-		t.Fatalf("expected file move action, actions=%+v", plan.Actions)
-	}
-	fileAction := plan.Actions[fileIdx]
-	if fileAction.Status == "skipped" {
-		t.Fatalf("overwrite should keep action pending: %+v", fileAction)
-	}
-	if got := fmt.Sprint(fileAction.Metadata["_overwrite_target_id"]); got != "existing_ep01" {
-		t.Fatalf("overwrite target id = %q, want existing_ep01; action=%+v", got, fileAction)
+			}
+			if fileIdx < 0 {
+				t.Fatalf("expected file move action, actions=%+v", plan.Actions)
+			}
+			fileAction := plan.Actions[fileIdx]
+			if _, hasOverwrite := fileAction.Metadata["_overwrite_target_id"]; hasOverwrite {
+				t.Fatalf("新计划不应保存预览中的覆盖目标 ID：%+v", fileAction)
+			}
+			if tc.isDir {
+				if fileAction.Status != "skipped" || !strings.Contains(fileAction.Error, "同名目录") {
+					t.Fatalf("预览应跳过同名目录：%+v", fileAction)
+				}
+				return
+			}
+			if fileAction.Status == "skipped" {
+				t.Fatalf("overwrite should keep action pending: %+v", fileAction)
+			}
+		})
 	}
 }
 
