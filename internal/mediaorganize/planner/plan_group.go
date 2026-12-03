@@ -67,7 +67,7 @@ func (p *Planner) resolveGroupMatch(
 		return tmdbMatchResult{}, false, nil
 	}
 
-	// 探测前置：每季先探一次，失败换文件重试一次；两次都失败则整部剧不动。
+	// 探测前置：每季先探一次，失败换文件重试一次；两次都失败则整部作品不动。
 	if failure := p.precheckProbeGroup(key, items); failure != nil {
 		reason := "媒体信息探测失败，整部作品保持原样"
 		if label := failure.Label(); label != "" {

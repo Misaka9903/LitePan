@@ -452,7 +452,8 @@ func bestVideoStream(streams []ffprobeStream) *ffprobeStream {
 // 宽高或像素格式为空；这种结果拿来命名会静默丢掉分辨率/色深，必须按探测失败处理。
 //
 // 判据必须与 ParseJSON 取同一条流（面积最大、宽高有效的那条）：命名用的就是它的字段，
-// 别的流再完整也补不进文件名。只有该流同时缺 pix_fmt 与 bits_per_raw_sample 才算缺失。
+// 别的流再完整也补不进文件名。只有该流同时缺 pix_fmt 与 bits_per_raw_sample 才算缺失；
+// 连一条真实视频流都没有（只有音频/封面）时，同样按不完整处理。
 func VideoParamsMissing(data []byte) bool {
 	var doc struct {
 		Streams []ffprobeStream `json:"streams"`
