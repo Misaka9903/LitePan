@@ -607,6 +607,10 @@ func (s *Service) probe(ctx context.Context, accountID int64, fileID string, siz
 		// 必须按失败处理。
 		if VideoParamsMissing(stdout.Bytes()) {
 			forcedReason = ReasonIncomplete
+			if strings.TrimSpace(detail) == "" {
+				// ffprobe 没报错时也要留下证据，否则日志里只有空 stderr 无从排查。
+				detail = "视频流缺少 pix_fmt/位深，可能只读到流壳"
+			}
 			return fail()
 		}
 	}
