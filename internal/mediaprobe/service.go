@@ -40,8 +40,13 @@ const (
 	probeTotalTimeout = 5 * time.Minute
 	// probeIdleTimeout 连续这么久读不到新数据就判定卡死（断流 / 网盘限速到 0）。
 	probeIdleTimeout = 15 * time.Second
-	// probeWindow 是 ffmpeg 的头部探测窗口，与 probeMaxRead 一起控制读取量。
-	probeWindow = "5M"
+	// probeWindow 是 ffmpeg 的头部探测窗口（字节）——它是「最多分析多少」，不是「固定读多少」：
+	// ffprobe 解析出流结构就退出，普通文件仍只读几十 KB 到几 MB。
+	// 取 16M 是为了覆盖 Tracks 不在文件开头的少数容器（SeekHead 指不准时要顺序读到轨信息，
+	// 实测有 BDRip 需要读十几 MB）；仍受 probeMaxRead 与总超时兜底。
+	probeWindow = "16M"
+	// probeAnalyze 是 -analyzeduration（微秒）：最多分析 10 秒的媒体数据来判定流。
+	probeAnalyze = "10000000"
 	// tokenTTL 是临时取流入口的有效期。
 	tokenTTL = 10 * time.Minute
 	// outputLimit 限制保留的 ffmpeg stderr 字节数。
@@ -508,7 +513,7 @@ func (s *Service) probe(ctx context.Context, accountID int64, fileID string, siz
 	if s.useJSON {
 		cmd := procattr.Hide(exec.CommandContext(runCtx, s.binary,
 			"-v", "error", "-print_format", "json", "-show_streams", "-show_format",
-			"-probesize", probeWindow, "-analyzeduration", "5000000",
+			"-probesize", probeWindow, "-analyzeduration", probeAnalyze,
 			url,
 		))
 		cmd.Stdout = &stdout
@@ -517,7 +522,7 @@ func (s *Service) probe(ctx context.Context, accountID int64, fileID string, siz
 	} else {
 		cmd := procattr.Hide(exec.CommandContext(runCtx, s.binary,
 			"-hide_banner", "-nostdin", "-loglevel", "info",
-			"-probesize", probeWindow, "-analyzeduration", probeWindow,
+			"-probesize", probeWindow, "-analyzeduration", probeAnalyze,
 			"-i", url,
 		))
 		cmd.Stdout = io.Discard
