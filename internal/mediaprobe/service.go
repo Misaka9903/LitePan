@@ -594,14 +594,14 @@ func (s *Service) probe(ctx context.Context, accountID int64, fileID string, siz
 	if info.Empty() {
 		return fail()
 	}
+	// 只有「上限小于文件本身」时撞上限才说明头部被真正截断；
+	// 小文件的 limit 就等于文件大小，累计读取超限可能只是 ffprobe 回读（如尾部 moov），
+	// 不能据此判失败。这条与解析方式无关，文本回退同样适用。
+	if capped && (size <= 0 || limit < size) {
+		forcedReason = ReasonReadCapped
+		return fail()
+	}
 	if s.useJSON {
-		// 只有「上限小于文件本身」时撞上限才说明头部被真正截断；
-		// 小文件的 limit 就等于文件大小，累计读取超限可能只是 ffprobe 回读（如尾部 moov），
-		// 不能据此判失败，交给下面的参数完整性判据。
-		if capped && (size <= 0 || limit < size) {
-			forcedReason = ReasonReadCapped
-			return fail()
-		}
 		// 视频流参数不全，或压根没解析出视频流（只读到音频）：ffprobe 只解析到「流壳」，
 		// 分辨率/色深等无从推断。这种结果一旦被写成文件名，标签就永久丢失
 		// （并且会被缓存 30 天），必须按失败处理。
