@@ -550,10 +550,14 @@ func (s *Service) probe(ctx context.Context, accountID int64, fileID string, siz
 
 	totalTimeout := ctxErr == context.DeadlineExceeded
 	userCanceled := ctxErr == context.Canceled && !idleTimeout
+	// forcedReason 用于「命令正常退出、但结果不可信」的情况（如取流被截断）。
+	forcedReason := ""
 
 	fail := func() (Info, *Failure) {
 		reason := ""
 		switch {
+		case forcedReason != "":
+			reason = forcedReason
 		case userCanceled:
 			// 用户停止任务时 ffprobe 被杀，不能记成「文件有问题」。
 			reason = ReasonCanceled
@@ -590,12 +594,20 @@ func (s *Service) probe(ctx context.Context, accountID int64, fileID string, siz
 	if info.Empty() {
 		return fail()
 	}
-	s.log.Info("媒体信息探测完成", "file_id", fileID, "read_bytes", read, "elapsed", time.Since(started).String())
-	if capped {
-		// 撞上限说明 ffmpeg 是被硬切断的，流信息可能只解析到一半。
-		s.log.Warn("探测读取达到上限被中断，结果可能不完整",
-			"file_id", fileID, "read_bytes", read, "limit_bytes", limit)
+	if s.useJSON {
+		// 撞到读取上限说明头部没读完，结果是残缺的。
+		if capped {
+			forcedReason = ReasonReadCapped
+			return fail()
+		}
+		// 视频流缺 pix_fmt：ffprobe 只解析到「流壳」，色深等参数无从推断。
+		// 这种结果一旦被写成文件名，色深就永久丢失（并且会被缓存 30 天），必须按失败处理。
+		if VideoParamsMissing(stdout.Bytes()) {
+			forcedReason = ReasonIncomplete
+			return fail()
+		}
 	}
+	s.log.Info("媒体信息探测完成", "file_id", fileID, "read_bytes", read, "elapsed", time.Since(started).String())
 	return info, nil
 }
 
@@ -608,6 +620,8 @@ const (
 	ReasonReadCapped       = "read_capped"
 	ReasonNoStreams        = "no_streams"
 	ReasonCrashed          = "crashed"
+	// ReasonIncomplete 表示命令正常退出，但视频参数不全（取流被截断后的「流壳」）。
+	ReasonIncomplete = "incomplete"
 	// ReasonCanceled 表示任务被用户停止或上层取消，不是文件/网盘的问题。
 	ReasonCanceled = "canceled"
 	// ReasonProbeFailed 用于探测器只报告「失败」、不给分类的旧实现。
@@ -652,6 +666,8 @@ func (f *Failure) Label() string {
 		return "读取超限未解析"
 	case ReasonNoStreams:
 		return "未解析到媒体流"
+	case ReasonIncomplete:
+		return "文件头未读完，参数不全"
 	case ReasonCrashed:
 		return "探测器异常退出"
 	case ReasonProbeUnavailable:

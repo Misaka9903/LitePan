@@ -402,29 +402,20 @@ func ParseJSON(data []byte) (Info, error) {
 		return Info{}, err
 	}
 	var out Info
-	bestArea := -1
-	var best *ffprobeStream
 	var audioDefault, audioFirst *ffprobeStream
 	for i := range doc.Streams {
 		st := &doc.Streams[i]
-		switch st.CodecType {
-		case "video":
-			if isImageCodec(st.CodecName) || st.Width <= 0 || st.Height <= 0 {
-				continue
-			}
-			if area := st.Width * st.Height; area > bestArea {
-				bestArea = area
-				best = st
-			}
-		case "audio":
-			if audioFirst == nil {
-				audioFirst = st
-			}
-			if audioDefault == nil && st.Disposition.Default == 1 {
-				audioDefault = st
-			}
+		if st.CodecType != "audio" {
+			continue
+		}
+		if audioFirst == nil {
+			audioFirst = st
+		}
+		if audioDefault == nil && st.Disposition.Default == 1 {
+			audioDefault = st
 		}
 	}
+	best := bestVideoStream(doc.Streams)
 	if best != nil {
 		out.ScreenSize = ScreenSizeFromDimensions(best.Width, best.Height)
 		out.VideoCodec = normalizeVideoCodec(best.CodecName)
@@ -437,6 +428,40 @@ func ParseJSON(data []byte) (Info, error) {
 		out.AudioChannels = channelsFromJSON(a.Channels, a.ChannelLayout)
 	}
 	return out, nil
+}
+
+// bestVideoStream 选出面积最大的非图片视频流；没有可用视频流时返回 nil。
+func bestVideoStream(streams []ffprobeStream) *ffprobeStream {
+	bestArea := -1
+	var best *ffprobeStream
+	for i := range streams {
+		st := &streams[i]
+		if st.CodecType != "video" || isImageCodec(st.CodecName) || st.Width <= 0 || st.Height <= 0 {
+			continue
+		}
+		if area := st.Width * st.Height; area > bestArea {
+			bestArea = area
+			best = st
+		}
+	}
+	return best
+}
+
+// VideoParamsMissing 报告 ffprobe 输出里的主视频流是否缺少像素格式。
+// 取流被中途截断时 ffprobe 往往仍以 0 退出、照常列出全部流，只是视频参数（pix_fmt）
+// 为空；这种「只读到流壳」的结果拿来命名会静默丢掉色深，必须按探测失败处理。
+func VideoParamsMissing(data []byte) bool {
+	var doc struct {
+		Streams []ffprobeStream `json:"streams"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return false
+	}
+	best := bestVideoStream(doc.Streams)
+	if best == nil {
+		return false
+	}
+	return strings.TrimSpace(best.PixFmt) == ""
 }
 
 func pickAudioStream(preferred, fallback *ffprobeStream) *ffprobeStream {

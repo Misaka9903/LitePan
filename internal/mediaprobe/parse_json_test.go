@@ -86,6 +86,30 @@ func TestParseJSONInvalid(t *testing.T) {
 	}
 }
 
+// 取流被截断时 ffprobe 会照常列出各流，但视频参数为空。这种「流壳」不能用来命名。
+func TestVideoParamsMissing(t *testing.T) {
+	truncated := `{"streams":[
+	 {"codec_type":"video","codec_name":"h264","width":1920,"height":1080,"avg_frame_rate":"24/1"},
+	 {"codec_type":"audio","codec_name":"truehd","channels":6,"channel_layout":"5.1"}
+	]}`
+	if !VideoParamsMissing([]byte(truncated)) {
+		t.Fatal("视频流缺 pix_fmt 时应判为不完整")
+	}
+	if VideoParamsMissing([]byte(jsonSDR)) {
+		t.Fatal("正常输出不应判为不完整")
+	}
+	// 只有音频、或视频是封面图：没有可判定的主视频流，不算不完整。
+	if VideoParamsMissing([]byte(`{"streams":[{"codec_type":"audio","codec_name":"aac","channels":2}]}`)) {
+		t.Fatal("纯音频不应判为不完整")
+	}
+	if VideoParamsMissing([]byte(`{"streams":[{"codec_type":"video","codec_name":"mjpeg","width":640,"height":360}]}`)) {
+		t.Fatal("封面图不应判为不完整")
+	}
+	if VideoParamsMissing([]byte("not json")) {
+		t.Fatal("非法 JSON 交给 ParseJSON 报错，这里不应额外判不完整")
+	}
+}
+
 func TestParseDynamicRangeDoViProfile(t *testing.T) {
 	cases := map[string]string{
 		"Stream #0:0: Video: hevc\n      DOVI configuration record: version: 1.0, profile: 5": "DoVi P5",
