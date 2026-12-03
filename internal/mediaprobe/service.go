@@ -602,13 +602,18 @@ func (s *Service) probe(ctx context.Context, accountID int64, fileID string, siz
 		return fail()
 	}
 	if s.useJSON {
-		// 视频流参数不全，或压根没解析出视频流（只读到音频）：ffprobe 只解析到「流壳」，
-		// 分辨率/色深等无从推断。这种结果一旦被写成文件名，标签就永久丢失
-		// （并且会被缓存 30 天），必须按失败处理。
-		if VideoParamsMissing(stdout.Bytes()) || (info.ScreenSize == "" && info.VideoCodec == "") {
+		// 视频流参数不全：ffprobe 只解析到「流壳」，色深等参数无从推断。
+		// 这种结果一旦被写成文件名，标签就永久丢失（并且会被缓存 30 天），必须按失败处理。
+		if VideoParamsMissing(stdout.Bytes()) {
 			forcedReason = ReasonIncomplete
 			return fail()
 		}
+	}
+	// 任何解析方式：完全拿不到视频信息（只读到音频/空壳）同样不可信。
+	// 整理只扫描视频扩展名，正常视频文件不该只有音频字段。
+	if info.ScreenSize == "" && info.VideoCodec == "" {
+		forcedReason = ReasonIncomplete
+		return fail()
 	}
 	s.log.Info("媒体信息探测完成", "file_id", fileID, "read_bytes", read, "elapsed", time.Since(started).String())
 	return info, nil

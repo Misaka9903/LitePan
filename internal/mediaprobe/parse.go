@@ -447,12 +447,12 @@ func bestVideoStream(streams []ffprobeStream) *ffprobeStream {
 	return best
 }
 
-// VideoParamsMissing 报告 ffprobe 输出里的视频流是否「只到流壳、参数不全」。
+// VideoParamsMissing 报告 ffprobe 输出里的主视频流是否「只到流壳、参数不全」。
 // 取流被中途截断时 ffprobe 往往仍以 0 退出、照常列出全部流，只是视频流的
 // 宽高或像素格式为空；这种结果拿来命名会静默丢掉分辨率/色深，必须按探测失败处理。
 //
-// 判据：存在真实视频流（非封面图），但没有任何一条能给出宽高 + 像素格式/位深。
-// 只缺 pix_fmt 而 bits_per_raw_sample 有值的不算缺失——色深仍可推断。
+// 判据必须与 ParseJSON 取同一条流（面积最大、宽高有效的那条）：命名用的就是它的字段，
+// 别的流再完整也补不进文件名。只有该流同时缺 pix_fmt 与 bits_per_raw_sample 才算缺失。
 func VideoParamsMissing(data []byte) bool {
 	var doc struct {
 		Streams []ffprobeStream `json:"streams"`
@@ -463,16 +463,20 @@ func VideoParamsMissing(data []byte) bool {
 	hasVideo := false
 	for i := range doc.Streams {
 		st := &doc.Streams[i]
-		if st.CodecType != "video" || isImageCodec(st.CodecName) {
-			continue
-		}
-		hasVideo = true
-		if st.Width > 0 && st.Height > 0 &&
-			(strings.TrimSpace(st.PixFmt) != "" || strings.TrimSpace(st.BitsPerRawSample) != "") {
-			return false
+		if st.CodecType == "video" && !isImageCodec(st.CodecName) {
+			hasVideo = true
+			break
 		}
 	}
-	return hasVideo
+	if !hasVideo {
+		return false
+	}
+	best := bestVideoStream(doc.Streams)
+	if best == nil {
+		// 有视频流，但没有一条给出有效宽高（截断更早）。
+		return true
+	}
+	return strings.TrimSpace(best.PixFmt) == "" && strings.TrimSpace(best.BitsPerRawSample) == ""
 }
 
 func pickAudioStream(preferred, fallback *ffprobeStream) *ffprobeStream {

@@ -116,11 +116,18 @@ func TestVideoParamsMissing(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "多条视频流里有一条完整",
+			name: "多条视频流里有一条完整（主视频流是有效的那条）",
 			in: `{"streams":[
 			 {"codec_type":"video","codec_name":"h264","width":0,"height":0},
 			 {"codec_type":"video","codec_name":"h264","width":1920,"height":1080,"pix_fmt":"yuv420p"}]}`,
 			want: false,
+		},
+		{
+			name: "主视频流残缺、小流完整（命名取主视频流）",
+			in: `{"streams":[
+			 {"codec_type":"video","codec_name":"hevc","width":3840,"height":2160},
+			 {"codec_type":"video","codec_name":"h264","width":640,"height":360,"pix_fmt":"yuv420p"}]}`,
+			want: true,
 		},
 		{
 			name: "纯音频",
