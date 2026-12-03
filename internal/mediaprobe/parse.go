@@ -469,7 +469,9 @@ func VideoParamsMissing(data []byte) bool {
 		}
 	}
 	if !hasVideo {
-		return false
+		// 连一条真实视频流都没有（只读到音频或封面图）。整理只扫描视频扩展名，
+		// 正常视频文件不该是这样，同样按不完整处理。
+		return true
 	}
 	best := bestVideoStream(doc.Streams)
 	if best == nil {

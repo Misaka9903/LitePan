@@ -130,13 +130,18 @@ func TestVideoParamsMissing(t *testing.T) {
 			want: true,
 		},
 		{
-			name: "纯音频",
+			name: "纯音频（整理只扫视频扩展名，视为异常）",
 			in:   `{"streams":[{"codec_type":"audio","codec_name":"aac","channels":2}]}`,
-			want: false,
+			want: true,
 		},
 		{
-			name: "只有封面图",
+			name: "只有封面图（没有真实视频流）",
 			in:   `{"streams":[{"codec_type":"video","codec_name":"mjpeg","width":640,"height":360}]}`,
+			want: true,
+		},
+		{
+			name: "老编码 + 低分辨率也要认（不依赖编码映射）",
+			in:   `{"streams":[{"codec_type":"video","codec_name":"mpeg4","width":640,"height":480,"pix_fmt":"yuv420p"}]}`,
 			want: false,
 		},
 		{
