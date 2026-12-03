@@ -88,25 +88,60 @@ func TestParseJSONInvalid(t *testing.T) {
 
 // 取流被截断时 ffprobe 会照常列出各流，但视频参数为空。这种「流壳」不能用来命名。
 func TestVideoParamsMissing(t *testing.T) {
-	truncated := `{"streams":[
-	 {"codec_type":"video","codec_name":"h264","width":1920,"height":1080,"avg_frame_rate":"24/1"},
-	 {"codec_type":"audio","codec_name":"truehd","channels":6,"channel_layout":"5.1"}
-	]}`
-	if !VideoParamsMissing([]byte(truncated)) {
-		t.Fatal("视频流缺 pix_fmt 时应判为不完整")
+	cases := []struct {
+		name string
+		in   string
+		want bool
+	}{
+		{
+			name: "缺 pix_fmt",
+			in: `{"streams":[
+			 {"codec_type":"video","codec_name":"h264","width":1920,"height":1080,"avg_frame_rate":"24/1"},
+			 {"codec_type":"audio","codec_name":"truehd","channels":6,"channel_layout":"5.1"}]}`,
+			want: true,
+		},
+		{
+			name: "连宽高都没有（截断更早）",
+			in:   `{"streams":[{"codec_type":"video","codec_name":"h264","avg_frame_rate":"24/1"}]}`,
+			want: true,
+		},
+		{
+			name: "正常输出",
+			in:   jsonSDR,
+			want: false,
+		},
+		{
+			name: "pix_fmt 缺但位深有值（色深仍可推断）",
+			in:   `{"streams":[{"codec_type":"video","codec_name":"hevc","width":3840,"height":2160,"bits_per_raw_sample":"10"}]}`,
+			want: false,
+		},
+		{
+			name: "多条视频流里有一条完整",
+			in: `{"streams":[
+			 {"codec_type":"video","codec_name":"h264","width":0,"height":0},
+			 {"codec_type":"video","codec_name":"h264","width":1920,"height":1080,"pix_fmt":"yuv420p"}]}`,
+			want: false,
+		},
+		{
+			name: "纯音频",
+			in:   `{"streams":[{"codec_type":"audio","codec_name":"aac","channels":2}]}`,
+			want: false,
+		},
+		{
+			name: "只有封面图",
+			in:   `{"streams":[{"codec_type":"video","codec_name":"mjpeg","width":640,"height":360}]}`,
+			want: false,
+		},
+		{
+			name: "非法 JSON",
+			in:   "not json",
+			want: false,
+		},
 	}
-	if VideoParamsMissing([]byte(jsonSDR)) {
-		t.Fatal("正常输出不应判为不完整")
-	}
-	// 只有音频、或视频是封面图：没有可判定的主视频流，不算不完整。
-	if VideoParamsMissing([]byte(`{"streams":[{"codec_type":"audio","codec_name":"aac","channels":2}]}`)) {
-		t.Fatal("纯音频不应判为不完整")
-	}
-	if VideoParamsMissing([]byte(`{"streams":[{"codec_type":"video","codec_name":"mjpeg","width":640,"height":360}]}`)) {
-		t.Fatal("封面图不应判为不完整")
-	}
-	if VideoParamsMissing([]byte("not json")) {
-		t.Fatal("非法 JSON 交给 ParseJSON 报错，这里不应额外判不完整")
+	for _, tc := range cases {
+		if got := VideoParamsMissing([]byte(tc.in)); got != tc.want {
+			t.Fatalf("%s: VideoParamsMissing = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

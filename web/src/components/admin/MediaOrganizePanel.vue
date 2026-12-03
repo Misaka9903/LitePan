@@ -427,6 +427,7 @@ const PROBE_REASON_LABELS: Record<string, string> = {
   source_error: "网盘取流失败",
   timeout: "探测超时",
   read_capped: "读取超限未解析",
+  incomplete: "文件头未读完，参数不全",
   no_streams: "未解析到媒体流",
   crashed: "探测器异常退出",
   probe_unavailable: "本机缺少 ffprobe",

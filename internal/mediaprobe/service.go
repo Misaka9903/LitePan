@@ -556,11 +556,11 @@ func (s *Service) probe(ctx context.Context, accountID int64, fileID string, siz
 	fail := func() (Info, *Failure) {
 		reason := ""
 		switch {
-		case forcedReason != "":
-			reason = forcedReason
 		case userCanceled:
 			// 用户停止任务时 ffprobe 被杀，不能记成「文件有问题」。
 			reason = ReasonCanceled
+		case forcedReason != "":
+			reason = forcedReason
 		case idleTimeout:
 			// 数据不流动是网盘侧问题，不能归到文件结构。
 			reason = ReasonTimeout
@@ -595,14 +595,17 @@ func (s *Service) probe(ctx context.Context, accountID int64, fileID string, siz
 		return fail()
 	}
 	if s.useJSON {
-		// 撞到读取上限说明头部没读完，结果是残缺的。
-		if capped {
+		// 只有「上限小于文件本身」时撞上限才说明头部被真正截断；
+		// 小文件的 limit 就等于文件大小，累计读取超限可能只是 ffprobe 回读（如尾部 moov），
+		// 不能据此判失败，交给下面的参数完整性判据。
+		if capped && (size <= 0 || limit < size) {
 			forcedReason = ReasonReadCapped
 			return fail()
 		}
-		// 视频流缺 pix_fmt：ffprobe 只解析到「流壳」，色深等参数无从推断。
-		// 这种结果一旦被写成文件名，色深就永久丢失（并且会被缓存 30 天），必须按失败处理。
-		if VideoParamsMissing(stdout.Bytes()) {
+		// 视频流参数不全，或压根没解析出视频流（只读到音频）：ffprobe 只解析到「流壳」，
+		// 分辨率/色深等无从推断。这种结果一旦被写成文件名，标签就永久丢失
+		// （并且会被缓存 30 天），必须按失败处理。
+		if VideoParamsMissing(stdout.Bytes()) || (info.ScreenSize == "" && info.VideoCodec == "") {
 			forcedReason = ReasonIncomplete
 			return fail()
 		}
