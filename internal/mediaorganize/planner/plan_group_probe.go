@@ -241,6 +241,7 @@ func (p *Planner) precheckProbeGroup(key groupKey, items []batchEntry) *mediapro
 			tags, failure := p.probeBucket(ctx, req)
 			if failure != nil && failure.Reason == mediaprobe.ReasonProbeUnavailable {
 				// 本机没有 ffprobe 属于环境问题，不该把整部剧判成「文件有问题」。
+				p.probeUnavailable = true
 				p.probeLog("[探测] 本机不可探测（%s），按未启用处理: %s", failure.Label(), cand.item.Name)
 				return nil
 			}

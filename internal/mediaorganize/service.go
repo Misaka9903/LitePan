@@ -643,6 +643,10 @@ func (s *Service) GetProgress(taskID string) map[string]any {
 func (s *Service) RequestStop(taskID string) {
 	s.mu.Lock()
 	s.stopRequests[taskID] = struct{}{}
+	// 一次性整理不落库，状态只能在这里同步；否则停止后刷新页面仍显示「运行中」。
+	if quick := s.quickTasks[taskID]; quick != nil {
+		quick.task.Status = domain.MediaOrganizeStatusStopping
+	}
 	s.mu.Unlock()
 	s.appendLog(taskID, "[MediaOrganize] 已请求停止，当前操作完成后退出")
 }
@@ -804,15 +808,14 @@ func (s *Service) applyPlanRunner(ctx context.Context, taskID string, plan *Plan
 func hasCompletedOrganizeChanges(plan *Plan) bool {
 	changed := false
 	for _, action := range plan.Actions {
-		if action.Status == "failed" {
-			return false
-		}
 		switch action.Kind {
 		case ActionKindRelocate:
 			switch action.Status {
 			case "done":
 				changed = changed || action.SourceName != action.TargetName || action.SourceParentID != action.TargetParentID
-			case "skipped":
+			case "skipped", "failed":
+				// 失败不再阻止完成事件：summary 会带 failed 计数，
+				// 由 automation 按规则里的风险阈值决定是否继续。
 			default:
 				return false
 			}
