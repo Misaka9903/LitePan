@@ -77,18 +77,6 @@ func (p *Planner) resolveGroupMatch(
 		return tmdbMatchResult{}, false, nil
 	}
 
-	// 探测前置：每季先探一次，失败换文件重试一次；两次都失败则整部作品不动。
-	if failure := p.precheckProbeGroup(key, items); failure != nil {
-		reason := "媒体信息探测失败，整部作品保持原样"
-		if label := failure.Label(); label != "" {
-			reason = "媒体信息探测失败（" + label + "），整部作品保持原样"
-		}
-		for _, entry := range items {
-			p.skipInGroupWithCode(entry.item, reason, failure.Reason, key.title)
-		}
-		return tmdbMatchResult{}, false, nil
-	}
-
 	var tmdbInfo tmdbMatchResult
 	canMatch := knownMatch == nil && p.useTMDB && p.tmdbAvailable
 	if knownMatch != nil {
@@ -117,6 +105,19 @@ func (p *Planner) resolveGroupMatch(
 		p.recordNeedsMatch(key, items, "识别置信度过低，请手动匹配", nil)
 		for _, entry := range items {
 			p.skip(entry.item, "识别置信度过低")
+		}
+		return tmdbMatchResult{}, false, nil
+	}
+
+	// 探测前置：在 TMDB 搜索之前用文件头补全命名标签，失败则整部作品不动。
+	// 标题识别不出/置信度过低的组已在上面跳过，不再浪费 115 流量。
+	if failure := p.precheckProbeGroup(key, items); failure != nil {
+		reason := "媒体信息探测失败，整部作品保持原样"
+		if label := failure.Label(); label != "" {
+			reason = "媒体信息探测失败（" + label + "），整部作品保持原样"
+		}
+		for _, entry := range items {
+			p.skipInGroupWithCode(entry.item, reason, failure.Reason, key.title)
 		}
 		return tmdbMatchResult{}, false, nil
 	}
