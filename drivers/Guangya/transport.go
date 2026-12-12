@@ -34,6 +34,7 @@ const (
 	pathCopyFile         = "/userres/v1/file/copy_file"
 	pathTaskStatus       = "/userres/v1/get_task_status"
 
+	downloadSizeLimitCode   = 254
 	listPageSize            = 50
 	listOrderByDefault      = 3
 	listSortTypeDefault     = 1
@@ -149,10 +150,15 @@ func accountRefreshError(status int, data []byte) error {
 		return domain.Errorf(domain.CodeRateLimited, "光鸭认证请求过于频繁，请稍后重试")
 	case status >= 500:
 		return domain.Errorf(domain.CodeDriverError, "光鸭续期接口 HTTP %d", status)
-	case strings.Contains(message, "invalid_grant"), strings.Contains(message, "invalid_token"), strings.Contains(message, "expired_token"),
+	case strings.EqualFold(strings.TrimSpace(result.Error), "invalid_grant"),
 		strings.Contains(message, "invalid refresh token"), strings.Contains(message, "refresh token is invalid"), strings.Contains(message, "refresh token expired"),
 		strings.Contains(message, "刷新令牌已失效"), strings.Contains(message, "刷新令牌已过期"):
-		return domain.Errorf(domain.CodeAuthExpired, "光鸭刷新令牌已失效，请重新扫码登录")
+		return &driver.AuthRefreshError{
+			Outcome: driver.RefreshTokenRejected,
+			Err:     domain.Errorf(domain.CodeAuthExpired, "光鸭刷新令牌已失效，请重新扫码登录"),
+		}
+	case strings.Contains(message, "invalid_grant"), strings.Contains(message, "invalid_token"), strings.Contains(message, "expired_token"):
+		return domain.Errorf(domain.CodeAuthExpired, "光鸭续期认证失败")
 	case status == http.StatusForbidden:
 		return domain.Errorf(domain.CodePermissionDenied, "光鸭续期接口拒绝访问")
 	case status < 200 || status >= 300 || result.Error != "":
@@ -221,6 +227,10 @@ func (d *Driver) rawAPIRequest(ctx context.Context, path, token string, body map
 		return domain.Wrap(domain.CodeDriverError, err)
 	}
 	if env.Code != 0 && !containsInt(allowedCodes, env.Code) {
+		if path == pathDownloadURL && env.Code == downloadSizeLimitCode {
+			message := strutil.FirstNonEmpty(env.Msg, "文件大小超过当前账号的网页下载限制")
+			return domain.Errorf(domain.CodePermissionDenied, "光鸭下载受限(%d)：%s", env.Code, message)
+		}
 		return mapAPIError(env.Code, strutil.FirstNonEmpty(env.Msg, "光鸭业务请求失败"))
 	}
 	if out != nil && len(env.Data) > 0 && string(env.Data) != "null" {

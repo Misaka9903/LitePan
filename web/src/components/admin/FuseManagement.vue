@@ -139,10 +139,6 @@ const form = reactive({
 
 const mountRoot = computed(() => status.value?.mount_root || "/app/mounts");
 
-const readCacheUsageText = computed(() => {
-  return `${formatSize(readCacheStats.used_bytes)} / ${formatSize(readCacheStats.limit_bytes)}`;
-});
-
 const readCacheRootPath = computed(() => readCacheStats.root_path || "/app/data/fuse_read_cache");
 
 const mountedCount = computed(() => mounts.value.filter((m) => m.state === "mounted").length);
@@ -555,7 +551,8 @@ defineExpose({
       :mount-total="mounts.length"
       :mounted-count="mountedCount"
       :error-count="errorMountCount"
-      :read-cache-usage="readCacheUsageText"
+      :read-cache-usage="formatSize(readCacheStats.used_bytes)"
+      :read-cache-capacity="formatSize(readCacheStats.limit_bytes)"
       :read-cache-blocks="readCacheStats.block_count"
       :service-enabled="Boolean(status?.enabled)"
       :cache-limit-text="readCacheLimitText"
@@ -582,7 +579,7 @@ defineExpose({
             <th class="fuse-mount-table__source-col">源目录</th>
             <th class="fuse-mount-table__path-col">容器路径</th>
             <th class="fuse-mount-table__auto-col">自动挂载</th>
-            <th class="fuse-mount-table__actions">操作</th>
+            <th class="fuse-mount-table__actions admin-table__actions">操作</th>
           </tr>
         </thead>
         <tbody ref="fuseMountList">
@@ -1016,7 +1013,7 @@ defineExpose({
   cursor: not-allowed;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 768px) {
   .fuse-mount-table__source-col,
   .fuse-mount-table__path-col {
     display: none;
@@ -1038,11 +1035,6 @@ defineExpose({
     text-align: center;
   }
 
-  .fuse-mount-table th:last-child,
-  .fuse-mount-table td:last-child {
-    width: 48px;
-    text-align: right;
-  }
 }
 
 .fuse-form {

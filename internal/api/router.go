@@ -197,9 +197,9 @@ func NewRouter(d Deps) http.Handler {
 	}
 
 	r := chi.NewRouter()
-	r.Use(trackResponseCommit)
 	r.Use(chimw.RequestID)
 	r.Use(h.attachRequestLogger)
+	r.Use(trackResponseCommit)
 	r.Use(h.logSlowDashboardRequests)
 	r.Use(chimw.Recoverer)
 
@@ -226,11 +226,19 @@ func NewRouter(d Deps) http.Handler {
 		})
 		r.Route("/open", func(r chi.Router) {
 			r.Post("/automation/events", h.automationWebhook)
+			r.Group(func(r chi.Router) {
+				r.Use(h.requireReadonlyKey)
+				r.Get("/accounts", h.openAccounts)
+				r.Get("/files/list", h.openFileList)
+				r.Get("/files/info", h.openFileInfo)
+			})
 		})
 		r.Group(func(r chi.Router) {
 			r.Use(h.requireAdmin)
 			r.Route("/cross-transfer", func(r chi.Router) {
 				r.Get("/routes", h.crossTransferRoutes)
+				r.Get("/last-route", h.crossTransferLastRoute)
+				r.Put("/last-route", h.crossTransferRememberRoute)
 				r.Post("/scan", h.crossTransferScan)
 				r.Post("/scan/stream", h.crossTransferScanStream)
 				r.Post("/probe", h.crossTransferProbe)
@@ -246,6 +254,8 @@ func NewRouter(d Deps) http.Handler {
 			r.Post("/logs/cleanup/all", h.cleanupLogsAll)
 			r.Route("/admin", func(r chi.Router) {
 				r.Get("/system-config", h.adminSystemConfig)
+				r.Get("/menu-config", h.adminMenuConfig)
+				r.Put("/menu-config", h.adminUpdateMenuConfig)
 				r.Route("/backups", func(r chi.Router) {
 					r.Get("/", h.listBackups)
 					r.Post("/", h.createBackup)
@@ -334,6 +344,8 @@ func NewRouter(d Deps) http.Handler {
 					r.Post("/tasks/{id}/toggle", h.toggleStrmTask)
 					r.Post("/tasks/{id}/run", h.runStrmTaskNow)
 					r.Post("/tasks/{id}/force-stop", h.forceStopStrmTask)
+					r.Get("/tasks/{id}/runs", h.listStrmRuns)
+					r.Get("/tasks/{id}/runs/{run_id}/entries", h.listStrmRunEntries)
 					r.Get("/tasks/{id}/branches", h.listStrmBranches)
 					r.Post("/tasks/{id}/branches", h.createStrmBranch)
 					r.Put("/tasks/{id}/branches/{branch_id}", h.updateStrmBranch)
@@ -407,6 +419,7 @@ func NewRouter(d Deps) http.Handler {
 				r.Route("/media-organize", func(r chi.Router) {
 					r.Get("/tasks", h.listMediaOrganizeTasks)
 					r.Post("/tasks", h.createMediaOrganizeTask)
+					r.Post("/quick-tasks", h.createQuickMediaOrganizeTask)
 					r.Put("/tasks/{id}", h.updateMediaOrganizeTask)
 					r.Delete("/tasks/{id}", h.deleteMediaOrganizeTask)
 					r.Post("/tasks/{id}/plan", h.planMediaOrganizeTask)
@@ -444,6 +457,8 @@ func NewRouter(d Deps) http.Handler {
 					r.Post("/stop", h.stopStrmScrape)
 					r.Get("/progress", h.getStrmScrapeProgress)
 					r.Get("/items", h.listStrmScrapeItems)
+					r.Get("/featured", h.listStrmScrapeFeatured)
+					r.Get("/detail", h.getStrmScrapeWorkDetail)
 					r.Post("/refresh-index", h.refreshStrmScrapeIndex)
 					r.Post("/rematch", h.rematchStrmScrapeItem)
 					r.Post("/rescrape", h.rescrapeStrmScrapeItem)

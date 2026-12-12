@@ -53,8 +53,10 @@ type Progress struct {
 }
 
 type TaskConfig struct {
+	SourceParentID       string
 	TargetDirectoryID    string
 	TargetRootID         string
+	DirectToTarget       bool
 	ActionType           string
 	MediaType            string
 	RenameMarker         string

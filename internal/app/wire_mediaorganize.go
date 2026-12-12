@@ -7,6 +7,7 @@ import (
 	"litepan/internal/aiorganize"
 	"litepan/internal/classifyorganize"
 	"litepan/internal/domain"
+	"litepan/internal/eventbus"
 	"litepan/internal/file"
 	"litepan/internal/logx"
 	"litepan/internal/mediaorganize"
@@ -23,6 +24,7 @@ func wireMediaOrganize(
 	files *file.Service,
 	logs *logx.Manager,
 	dataDir string,
+	bus *eventbus.Bus,
 	ai *aiorganize.Service,
 	classifier *classifyorganize.Service,
 	playbackSvc *playback.Service,
@@ -48,6 +50,7 @@ func wireMediaOrganize(
 		Settings:       st.settings,
 		DataDir:        dataDir,
 		Log:            logs.For(logx.ModuleFileOp),
+		Bus:            bus,
 		Classification: classifier,
 		Prober:         prober,
 		Planner: plannerAdapter{

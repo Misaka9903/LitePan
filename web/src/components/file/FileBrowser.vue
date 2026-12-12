@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
 import { useBrowserStore, type Crumb } from "@/stores/browser";
@@ -14,6 +14,7 @@ import CloudLocalUploadPanel from "@/components/file/CloudLocalUploadPanel.vue";
 import { useOfflineDownloads } from "@/composables/useOfflineDownloads";
 import { toast } from "@/composables/useToast";
 import { filesApi } from "@/api/files";
+import type { QuickMediaOrganizeSource } from "@/api/mediaOrganize";
 import { coverExtractApi } from "@/api/coverExtract";
 import type { Account, BrowserFavoriteItem, FileItem, FileNameAlignPreviewResult } from "@/api/types";
 import type { OfflineDownloadTask } from "@/types/offline-download";
@@ -25,8 +26,10 @@ import { fileKind } from "@/utils/fileIcon";
 import { publicApi } from "@/api/public";
 import AccountSelector from "./AccountSelector.vue";
 import FloatingAccountSwitcher from "./FloatingAccountSwitcher.vue";
+import MobileAccountSheet from "./MobileAccountSheet.vue";
 import BreadcrumbNav from "./BreadcrumbNav.vue";
 import FavoritesSidebar from "./FavoritesSidebar.vue";
+import MobileFavoritesSheet from "./MobileFavoritesSheet.vue";
 import FileToolbar from "./FileToolbar.vue";
 import FileTable from "./FileTable.vue";
 import FilePreviewHost from "./FilePreviewHost.vue";
@@ -35,7 +38,6 @@ import type { ActiveFilePreview, FilePreviewKind } from "./filePreview";
 import FolderPickerModal from "./FolderPickerModal.vue";
 import NameAlignModal from "./NameAlignModal.vue";
 import AppModal from "@/components/base/AppModal.vue";
-import AppPlainModal from "@/components/base/AppPlainModal.vue";
 import AppInput from "@/components/base/AppInput.vue";
 import TaskPanel from "@/components/upload/TaskPanel.vue";
 import OfflineDownloadModal from "./OfflineDownloadModal.vue";
@@ -53,7 +55,19 @@ const BROWSER_LOCATION_STORAGE_KEY = "litepan:index:browser-location";
 const BROWSER_LOCATION_RESET_ONCE_KEY = "litepan:index:reset-once";
 const ACCOUNT_SWITCH_MODE_STORAGE_KEY = "litepan:index:account-switch-mode";
 const COMPACT_HOME_STORAGE_KEY = "litepan:index:compact-home-enabled";
+const BACK_FAB_SIDE_STORAGE_KEY = "litepan:index:back-fab-side";
+const BACK_FAB_LONG_PRESS_MS = 450;
 const DRAG_UNLOCK_DURATION_MS = 600;
+
+type BackFabSide = "left" | "right";
+
+function readBackFabSide(): BackFabSide {
+  try {
+    return localStorage.getItem(BACK_FAB_SIDE_STORAGE_KEY) === "left" ? "left" : "right";
+  } catch {
+    return "right";
+  }
+}
 
 interface BrowserLocationSnapshot {
   accountId: number;
@@ -76,7 +90,13 @@ const createFolderRequest = ref(0);
 const uploadFileInput = ref<HTMLInputElement | null>(null);
 const uploadFolderInput = ref<HTMLInputElement | null>(null);
 const accountSwitchMode = ref<"dropdown" | "floating">(readSavedAccountSwitchMode());
+watch(accountSwitchMode, () => {
+  mobileAccountSheetOpen.value = false;
+});
 const compactHomeEnabled = ref(localStorage.getItem(COMPACT_HOME_STORAGE_KEY) === "1");
+const backFabSide = ref<BackFabSide>(readBackFabSide());
+const backFabSidePickerOpen = ref(false);
+const backFabSidePanelRef = ref<HTMLElement | null>(null);
 const favoriteNameModalOpen = ref(false);
 const favoriteNameInput = ref("");
 const favoriteNameInputRef = ref<FocusableInput | null>(null);
@@ -87,12 +107,163 @@ const browserContextReady = ref(false);
 const favoritesTransitionReady = ref(false);
 const mobileQuery = window.matchMedia("(max-width: 768px)");
 const isMobile = ref(mobileQuery.matches);
+// 小屏强制使用简约首页；桌面端仍遵循系统设置。
+const effectiveCompactHome = computed(() => isMobile.value || compactHomeEnabled.value);
+const backFabStyle = computed(() => ({
+  left: backFabSide.value === "left"
+    ? "calc(16px + env(safe-area-inset-left))"
+    : "calc(100% - 48px - 16px - env(safe-area-inset-right))",
+}));
 const mobileFavoritesOpen = ref(false);
+const mobileAccountSheetOpen = ref(false);
 
 function updateMobileLayout(event: MediaQueryListEvent) {
   isMobile.value = event.matches;
   mobileFavoritesOpen.value = false;
+  mobileAccountSheetOpen.value = false;
+  backFabSidePickerOpen.value = false;
 }
+
+function openMobileAccountSheet() {
+  if (!floatingAccountSwitchEnabled.value) return;
+  mobileAccountSheetOpen.value = true;
+}
+
+function selectMobileAccount(id: number) {
+  mobileAccountSheetOpen.value = false;
+  void store.selectAccount(id);
+}
+
+let backFabPressTimer: number | null = null;
+let backFabSuppressTimer: number | null = null;
+let backFabPointerId: number | null = null;
+let backFabStartX = 0;
+let backFabStartY = 0;
+let suppressBackFabClick = false;
+let backFabPressActive = false;
+
+function clearBackFabSelection() {
+  const selection = window.getSelection();
+  if (selection && !selection.isCollapsed) selection.removeAllRanges();
+}
+
+function preventBackFabSelection(event: Event) {
+  if (!backFabPressActive) return;
+  event.preventDefault();
+  clearBackFabSelection();
+}
+
+function onBackFabSelectionChange() {
+  if (backFabPressActive) clearBackFabSelection();
+}
+
+function startBackFabSelectionGuard() {
+  if (backFabPressActive) return;
+  backFabPressActive = true;
+  document.addEventListener("selectstart", preventBackFabSelection, true);
+  document.addEventListener("selectionchange", onBackFabSelectionChange);
+  document.addEventListener("pointerup", finishBackFabPress, true);
+  document.addEventListener("pointercancel", finishBackFabPress, true);
+}
+
+function stopBackFabSelectionGuard() {
+  if (!backFabPressActive) return;
+  backFabPressActive = false;
+  document.removeEventListener("selectstart", preventBackFabSelection, true);
+  document.removeEventListener("selectionchange", onBackFabSelectionChange);
+  document.removeEventListener("pointerup", finishBackFabPress, true);
+  document.removeEventListener("pointercancel", finishBackFabPress, true);
+  clearBackFabSelection();
+}
+
+function clearBackFabPressTimer() {
+  if (backFabPressTimer !== null) {
+    window.clearTimeout(backFabPressTimer);
+    backFabPressTimer = null;
+  }
+}
+
+function clearBackFabClickSuppression() {
+  suppressBackFabClick = false;
+  if (backFabSuppressTimer !== null) {
+    window.clearTimeout(backFabSuppressTimer);
+    backFabSuppressTimer = null;
+  }
+}
+
+function armBackFabClickSuppression() {
+  suppressBackFabClick = true;
+  if (backFabSuppressTimer !== null) window.clearTimeout(backFabSuppressTimer);
+  backFabSuppressTimer = window.setTimeout(() => {
+    suppressBackFabClick = false;
+    backFabSuppressTimer = null;
+  }, 800);
+}
+
+function startBackFabPress(event: PointerEvent) {
+  if (event.pointerType === "mouse" || loading.value) return;
+  startBackFabSelectionGuard();
+  clearBackFabPressTimer();
+  backFabPointerId = event.pointerId;
+  backFabStartX = event.clientX;
+  backFabStartY = event.clientY;
+  backFabPressTimer = window.setTimeout(() => {
+    backFabPressTimer = null;
+    armBackFabClickSuppression();
+    backFabSidePickerOpen.value = true;
+  }, BACK_FAB_LONG_PRESS_MS);
+}
+
+function moveBackFabPress(event: PointerEvent) {
+  if (backFabPressTimer === null || event.pointerId !== backFabPointerId) return;
+  if (Math.hypot(event.clientX - backFabStartX, event.clientY - backFabStartY) > 10) {
+    clearBackFabPressTimer();
+  }
+}
+
+function finishBackFabPress(event: PointerEvent) {
+  if (backFabPointerId !== null && event.pointerId !== backFabPointerId) return;
+  clearBackFabPressTimer();
+  backFabPointerId = null;
+  stopBackFabSelectionGuard();
+}
+
+function handleBackFabClick(event: MouseEvent) {
+  if (suppressBackFabClick) {
+    event.preventDefault();
+    event.stopPropagation();
+    suppressBackFabClick = false;
+    if (backFabSuppressTimer !== null) {
+      window.clearTimeout(backFabSuppressTimer);
+      backFabSuppressTimer = null;
+    }
+    return;
+  }
+  if (loading.value) return;
+  void store.goTo(breadcrumb.value.length - 2);
+}
+
+function chooseBackFabSide(side: BackFabSide) {
+  backFabSide.value = side;
+  backFabSidePickerOpen.value = false;
+  clearBackFabClickSuppression();
+  try {
+    localStorage.setItem(BACK_FAB_SIDE_STORAGE_KEY, side);
+  } catch {
+    /* 隐私模式下只保留当前会话 */
+  }
+}
+
+function closeBackFabSidePicker() {
+  backFabSidePickerOpen.value = false;
+  clearBackFabClickSuppression();
+}
+
+watch(backFabSidePickerOpen, async (open) => {
+  if (!open) return;
+  await nextTick();
+  backFabSidePanelRef.value?.focus({ preventScroll: true });
+});
 
 function toggleFavorites() {
   if (isMobile.value) {
@@ -119,9 +290,9 @@ const nameAlignApplyTotal = ref(0);
 const nameAlignApplyProgress = ref(0);
 const activePreview = ref<ActiveFilePreview | null>(null);
 const shareCapability = ref<CloudShareCapabilities | null>(null);
-const shareCreateOpen = ref(false);
+const shareCreate = ref<{ accountId: number; capability: CloudShareCapabilities; files: FileItem[] } | null>(null);
 const shareManageOpen = ref(false);
-const shareFiles = ref<FileItem[]>([]);
+let shareCreateRequest = 0;
 let nameAlignApplyTimer: number | undefined;
 
 // 悬浮账号列表与简约模式不冲突：简约模式下左侧仍保留悬浮图标，账号下拉选择则不渲染。
@@ -139,8 +310,14 @@ const browserRenderKey = computed(
   () => `${browseAccessMode.value}:${currentAccountId.value ?? "none"}`,
 );
 
-const selectedAccountName = computed(
-  () => accounts.value.find((a) => a.id === currentAccountId.value)?.name || "",
+const selectedAccount = computed(
+  () => accounts.value.find((a) => a.id === currentAccountId.value) ?? null,
+);
+const selectedAccountName = computed(() => selectedAccount.value?.name || "");
+const selectedAccountShort = computed(() =>
+  (selectedAccount.value?.driver_card_name || selectedAccount.value?.driver_type || selectedAccountName.value || "盘")
+    .slice(0, 2)
+    .toUpperCase(),
 );
 
 const sortAccountKey = computed(() =>
@@ -166,6 +343,26 @@ function getRootId(config: Record<string, unknown>) {
 
 function getCurrentBreadcrumbNameParts() {
   return breadcrumb.value.map((item) => item.name).filter((name) => name && name !== "根目录");
+}
+
+const MediaOrganizePanel = defineAsyncComponent(() => import("@/components/admin/MediaOrganizePanel.vue"));
+const quickOrganizeSource = ref<QuickMediaOrganizeSource | null>(null);
+
+function openQuickOrganize(file: FileItem) {
+  if (!isAdmin.value || currentAccountId.value == null || !file.is_dir || !file.id) return;
+  quickOrganizeSource.value = {
+    accountId: currentAccountId.value,
+    directoryId: file.id,
+    parentId: currentParentId.value,
+    path: "/" + [...breadcrumb.value.slice(1).map((item) => item.name), file.name].join("/"),
+    name: file.name,
+  };
+}
+
+function refreshAfterQuickOrganize() {
+  if (quickOrganizeSource.value?.accountId === currentAccountId.value) {
+    void store.loadFiles({ forceRefresh: true, silent: true });
+  }
 }
 
 const fileActions = useFileActions({
@@ -269,16 +466,20 @@ async function loadShareCapability(accountId = currentAccountId.value) {
   shareCapability.value = null;
   if (!isAdmin.value || accountId == null) return;
   try {
-    shareCapability.value = await cloudShareApi.capabilities(accountId);
-  } catch {
-    shareCapability.value = null;
-  }
+    const capability = await cloudShareApi.capabilities(accountId);
+    if (isAdmin.value && accountId === currentAccountId.value) shareCapability.value = capability;
+  } catch {}
 }
 
-function openCreateShare(nextFiles: FileItem[]) {
-  if (!shareCapability.value?.supported || !nextFiles.length) return;
-  shareFiles.value = [...nextFiles];
-  shareCreateOpen.value = true;
+async function openCreateShare(nextFiles: FileItem[]) {
+  const accountId = currentAccountId.value;
+  const cachedCapability = shareCapability.value;
+  if (!isAdmin.value || accountId == null || !cachedCapability?.supported || !nextFiles.length) return;
+  const request = ++shareCreateRequest;
+  const files = [...nextFiles];
+  const capability = await cloudShareApi.capabilities(accountId).catch(() => ({ ...cachedCapability, last_preference: null }));
+  if (request !== shareCreateRequest || accountId !== currentAccountId.value || !capability.supported) return;
+  shareCreate.value = { accountId, capability, files };
 }
 
 function openShareManagement() {
@@ -930,6 +1131,8 @@ watch([currentAccountId, breadcrumb], () => {
 }, { deep: true });
 
 watch([currentAccountId, isAdmin], ([, admin]) => {
+  shareCreateRequest++;
+  shareCreate.value = null;
   mobileFavoritesOpen.value = false;
   void offline.loadCapability(admin ? currentAccountId.value : null);
   void loadShareCapability(admin ? currentAccountId.value : null);
@@ -988,6 +1191,9 @@ onMounted(async () => {
 
 onUnmounted(() => {
   mobileQuery.removeEventListener("change", updateMobileLayout);
+  clearBackFabPressTimer();
+  stopBackFabSelectionGuard();
+  if (backFabSuppressTimer !== null) window.clearTimeout(backFabSuppressTimer);
   stopDragUnlock();
   clearNameAlignApplyProgress();
   uploadApi.cleanupUploadTasks();
@@ -1023,15 +1229,15 @@ homeFooterStatus.onOpenTaskPanel(openTaskPanel);
 </script>
 
 <template>
-  <div class="browser" :class="{ 'browser--floating-accounts': floatingAccountSwitchEnabled }">
+  <div class="browser" :class="{ 'browser--floating-accounts': floatingAccountSwitchEnabled && !isMobile }">
     <FloatingAccountSwitcher
-      v-if="floatingAccountSwitchEnabled"
+      v-if="floatingAccountSwitchEnabled && !isMobile"
       :accounts="accounts"
       :model-value="currentAccountId"
       @update:model-value="store.selectAccount"
     />
 
-    <div v-if="!compactHomeEnabled" class="browser__nav">
+    <div v-if="!effectiveCompactHome" class="browser__nav">
       <AccountSelector
         v-if="accountSwitchMode === 'dropdown'"
         :accounts="accounts"
@@ -1042,11 +1248,109 @@ homeFooterStatus.onOpenTaskPanel(openTaskPanel);
       <BreadcrumbNav :items="breadcrumb" @navigate="store.goTo" />
     </div>
 
-    <div v-if="isMobile && showBrowserFrame && breadcrumb.length > 1" class="browser__mobile-back">
-      <button type="button" :disabled="loading" @click="store.goTo(breadcrumb.length - 2)">
-        <span aria-hidden="true">‹</span> 返回上一级
+    <div
+      v-if="isMobile && showBrowserFrame && accountSwitchMode === 'floating' && (breadcrumb.length > 1 || floatingAccountSwitchEnabled)"
+      class="browser__mobile-back"
+    >
+      <BreadcrumbNav
+        class="browser__mobile-crumbs"
+        :items="breadcrumb"
+        adaptive
+        @navigate="store.goTo"
+      />
+      <button
+        v-if="floatingAccountSwitchEnabled"
+        type="button"
+        class="browser__account-entry"
+        :aria-label="`切换账号，当前 ${selectedAccountName || '未选择'}`"
+        aria-haspopup="dialog"
+        @click="openMobileAccountSheet"
+      >
+        <span
+          class="browser__account-entry-logo"
+          :style="{ background: selectedAccount?.driver_card_color || 'var(--brand)' }"
+        >
+          <img
+            v-if="selectedAccount?.driver_card_logo"
+            :src="selectedAccount.driver_card_logo"
+            :alt="selectedAccountName"
+          />
+          <span v-else>{{ selectedAccountShort }}</span>
+        </span>
+        <span class="browser__account-entry-name">{{ selectedAccountName || "选择账号" }}</span>
+        <span class="browser__account-entry-more" aria-hidden="true">⋯</span>
       </button>
     </div>
+
+    <MobileAccountSheet
+      :open="mobileAccountSheetOpen"
+      :accounts="accounts"
+      :model-value="currentAccountId"
+      @close="mobileAccountSheetOpen = false"
+      @update:model-value="selectMobileAccount"
+    />
+
+    <button
+      v-if="isMobile && showBrowserFrame && breadcrumb.length > 1"
+      type="button"
+      class="browser__mobile-back-fab"
+      :class="{ 'is-left': backFabSide === 'left' }"
+      :style="backFabStyle"
+      aria-label="返回上一级；长按可切换按钮位置"
+      title="返回上一级（长按切换位置）"
+      :disabled="loading"
+      @pointerdown="startBackFabPress"
+      @pointermove="moveBackFabPress"
+      @pointerup="finishBackFabPress"
+      @pointercancel="finishBackFabPress"
+      @contextmenu.prevent.stop
+      @click="handleBackFabClick"
+    >
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M15 5 8 12l7 7" />
+      </svg>
+    </button>
+
+    <Teleport to="body">
+      <Transition name="back-side-picker">
+        <div
+          v-if="backFabSidePickerOpen"
+          class="browser__back-side-picker"
+          role="presentation"
+          @pointerdown.self="closeBackFabSidePicker"
+          @keydown.esc.stop.prevent="closeBackFabSidePicker"
+        >
+          <section ref="backFabSidePanelRef" class="browser__back-side-panel" role="dialog" aria-modal="true" aria-label="选择返回按钮位置" tabindex="-1">
+            <div class="browser__back-side-title">返回按钮位置</div>
+            <div class="browser__back-side-hint">选择后仅记住当前浏览器</div>
+            <div class="browser__back-side-options">
+              <button
+                type="button"
+                class="browser__back-side-option"
+                :class="{ active: backFabSide === 'left' }"
+                @click="chooseBackFabSide('left')"
+              >
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M15 5 8 12l7 7" />
+                </svg>
+                <span>左侧</span>
+              </button>
+              <button
+                type="button"
+                class="browser__back-side-option"
+                :class="{ active: backFabSide === 'right' }"
+                @click="chooseBackFabSide('right')"
+              >
+                <span>右侧</span>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+            </div>
+          </section>
+        </div>
+      </Transition>
+    </Teleport>
 
     <div v-if="!browserBootstrapping && !accounts.length && !loading" class="browser__empty">
       还没有可用账号，请到
@@ -1072,7 +1376,8 @@ homeFooterStatus.onOpenTaskPanel(openTaskPanel);
         :upload-task-count="transferTaskCount"
         :favorites-open="isMobile ? mobileFavoritesOpen : favoritesOpen"
         :offline-download-supported="offline.capability.value?.supported"
-        :compact-home="compactHomeEnabled"
+        :compact-home="effectiveCompactHome"
+        :hide-navigation="isMobile && accountSwitchMode === 'floating'"
         @refresh="store.refreshFiles"
         @update:view="setView"
         @create-folder="startCreateFolder"
@@ -1092,6 +1397,7 @@ homeFooterStatus.onOpenTaskPanel(openTaskPanel);
           />
           <BreadcrumbNav
             :items="breadcrumb"
+            :adaptive="isMobile"
             :max-visible="7"
             @navigate="store.goTo"
           />
@@ -1129,8 +1435,8 @@ homeFooterStatus.onOpenTaskPanel(openTaskPanel);
       >
         <div v-if="isAdmin" :class="{ 'browser__favorites-slot': !isMobile }">
           <component
-            :is="isMobile ? AppPlainModal : 'div'"
-            v-bind="isMobile ? { open: mobileFavoritesOpen, title: '收藏夹', size: 'sm', bodyFlush: true } : {}"
+            :is="isMobile ? MobileFavoritesSheet : 'div'"
+            v-bind="isMobile ? { open: mobileFavoritesOpen, nestedOpen: favoriteNameModalOpen } : {}"
             :class="isMobile ? undefined : ['browser__favorites-panel', { 'is-open': showFavorites }]"
             @close="mobileFavoritesOpen = false"
           >
@@ -1188,6 +1494,7 @@ homeFooterStatus.onOpenTaskPanel(openTaskPanel);
             :drag-lock-progress="dragMove.lockProgress"
             :can-drop-on-folder="canDropOnFolder"
             @open="onOpen"
+            @organize-directory="openQuickOrganize"
             @sort-by="sortBy"
             @set-sort="({ key, order }) => sortBy(key, order)"
             @generate-current-directory-strm="handleGenerateCurrentDirectoryStrm"
@@ -1234,6 +1541,7 @@ homeFooterStatus.onOpenTaskPanel(openTaskPanel);
 
     <AppModal
       :open="favoriteNameModalOpen"
+      :nested="isMobile && mobileFavoritesOpen"
       size="sm"
       :title="favoriteNameMode === 'rename' ? '重命名收藏' : '收藏当前文件夹'"
       @close="closeFavoriteNameModal"
@@ -1289,6 +1597,13 @@ homeFooterStatus.onOpenTaskPanel(openTaskPanel);
       @pick-folder="uploadFolderInput?.click()"
     />
 
+    <MediaOrganizePanel
+      v-if="isAdmin && quickOrganizeSource"
+      :quick-source="quickOrganizeSource"
+      @quick-close="quickOrganizeSource = null"
+      @quick-complete="refreshAfterQuickOrganize"
+    />
+
     <OfflineDownloadModal
       :open="offline.modalOpen.value"
       :account-id="currentAccountId"
@@ -1302,11 +1617,11 @@ homeFooterStatus.onOpenTaskPanel(openTaskPanel);
     />
 
     <ShareCreateModal
-      :open="shareCreateOpen"
-      :account-id="currentAccountId"
-      :files="shareFiles"
-      :capability="shareCapability"
-      @close="shareCreateOpen = false"
+      :open="Boolean(shareCreate)"
+      :account-id="shareCreate?.accountId ?? null"
+      :files="shareCreate?.files ?? []"
+      :capability="shareCreate?.capability ?? null"
+      @close="shareCreate = null"
     />
 
     <ShareManageModal
@@ -1489,10 +1804,6 @@ homeFooterStatus.onOpenTaskPanel(openTaskPanel);
     padding: 12px 0;
   }
 
-  .browser--floating-accounts {
-    padding-bottom: 74px;
-  }
-
   .browser__nav {
     align-items: stretch;
     gap: 10px;
@@ -1528,18 +1839,245 @@ homeFooterStatus.onOpenTaskPanel(openTaskPanel);
   position: sticky;
   top: var(--header-height);
   z-index: 5;
-  background: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 48px;
+  min-height: 48px;
+  padding: 0 8px;
+  overflow: visible;
+  border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
-  padding-inline: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
 }
 
-.browser__mobile-back button {
-  min-height: 44px;
-  padding-inline: 8px;
-  border: 0;
-  background: transparent;
+.browser__mobile-back-fab {
+  position: fixed;
+  right: auto;
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  z-index: 60;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-soft);
+  border-radius: 50%;
+  background: var(--surface);
   color: var(--brand);
-  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 7px 20px rgba(20, 45, 90, 0.14);
+  transition: left 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.15s ease, border-color 0.15s ease;
+}
+
+.browser__mobile-back-fab,
+.browser__mobile-back-fab * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.browser__mobile-back-fab:focus {
+  outline: none;
+}
+
+.browser__mobile-back-fab:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .browser__mobile-back-fab:hover:not(:disabled) {
+    background: var(--info-soft);
+    border-color: color-mix(in srgb, var(--brand) 22%, var(--border-soft));
+  }
+}
+
+.browser__mobile-back-fab:disabled {
+  opacity: 0.5;
+  cursor: default;
+  box-shadow: none;
+}
+
+.browser__mobile-back-fab:not(:disabled):active {
+  transform: scale(0.96);
+}
+
+.browser__back-side-picker {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 14px calc(136px + env(safe-area-inset-bottom));
+  background: rgba(15, 23, 42, 0.18);
+}
+
+.browser__back-side-panel {
+  width: min(100%, 360px);
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  outline: none;
+}
+
+.browser__back-side-title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.browser__back-side-hint {
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.browser__back-side-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.browser__back-side-option {
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.browser__back-side-option:hover {
+  border-color: color-mix(in srgb, var(--brand) 30%, var(--border));
+  color: var(--brand);
+}
+
+.browser__back-side-option.active {
+  border-color: color-mix(in srgb, var(--brand) 42%, var(--border));
+  background: var(--info-soft);
+  color: var(--brand);
+}
+
+.back-side-picker-enter-active,
+.back-side-picker-leave-active {
+  transition: opacity 0.18s ease;
+}
+
+.back-side-picker-enter-active .browser__back-side-panel,
+.back-side-picker-leave-active .browser__back-side-panel {
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.back-side-picker-enter-from,
+.back-side-picker-leave-to {
+  opacity: 0;
+}
+
+.back-side-picker-enter-from .browser__back-side-panel,
+.back-side-picker-leave-to .browser__back-side-panel {
+  transform: translateY(12px);
+}
+
+.browser__mobile-crumbs {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  overflow: visible;
+  /* 中文字形视觉重心略高，补 1px 让路径与返回箭头/账号胶囊更齐平。 */
+  transform: translateY(1px);
+}
+
+.browser__mobile-back :deep(.breadcrumb) {
+  min-width: 0;
+  height: 100%;
+  gap: 3px;
+  align-items: center;
+  overflow: visible;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.browser__mobile-back :deep(.breadcrumb-item) {
+  min-width: 0;
+  height: 100%;
+  align-items: center;
+  padding-inline: 2px;
+  line-height: 1;
+}
+
+.browser__mobile-back :deep(.breadcrumb-item-label) {
+  display: block;
+  max-width: 78px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.browser__account-entry {
+  max-width: 166px;
+  height: 32px;
+  margin-left: auto;
+  padding: 0 8px 0 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--brand) 20%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--brand) 5%, var(--surface));
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.browser__account-entry-logo {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 7px;
+  font-weight: 800;
+}
+
+.browser__account-entry-logo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--surface);
+}
+
+.browser__account-entry-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.browser__account-entry-more {
+  margin-left: 1px;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1;
+  letter-spacing: 1px;
 }
 
 .strm-prompt-bar {

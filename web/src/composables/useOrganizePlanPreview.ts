@@ -34,6 +34,7 @@ export interface PlanGroup {
   aiAssisted: boolean;
   classificationLabel: string;
   classificationDegraded: boolean;
+  targetRelativePath: string;
   dirAction: MediaOrganizePlanAction | null;
   /** 组内有文件因目标同名被跳过（分组标题会标「同名」）。 */
   hasConflict: boolean;
@@ -61,6 +62,20 @@ export interface PlanNeedsMatch {
 }
 
 const SKIP_PREVIEW_LIMIT = 20;
+
+function workPathFromRefs(action: MediaOrganizePlanAction, directories: Map<string, MediaOrganizePlanAction>, rootId: string) {
+  const parts: string[] = [];
+  const visited = new Set<string>();
+  let parent = action.target_parent_id ?? "";
+  while (parent.startsWith("ref:") && !visited.has(parent)) {
+    visited.add(parent);
+    const dir = directories.get(parent);
+    if (!dir?.target_name) return "";
+    if (dir.metadata?.is_season_dir !== true) parts.unshift(dir.target_name);
+    parent = dir.target_parent_id ?? "";
+  }
+  return parent === rootId ? parts.join("/") : "";
+}
 
 function episodeNumberFromName(name: string | undefined) {
   if (!name) return null;
@@ -140,6 +155,8 @@ export function planActionMeta(action: MediaOrganizePlanAction | undefined): Pla
 
 export function useOrganizePlanPreview() {
   const relocates = ref<MediaOrganizePlanAction[]>([]);
+  const targetDirectories = ref(new Map<string, MediaOrganizePlanAction>());
+  const targetRoot = ref("");
   const skipped = ref<Array<Record<string, unknown>>>([]);
   const needsMatch = ref<PlanNeedsMatch[]>([]);
   const tmdbStatus = ref("");
@@ -155,6 +172,10 @@ export function useOrganizePlanPreview() {
   function loadPlan(plan: MediaOrganizePlan | null) {
     const actions = plan?.actions ?? [];
     relocates.value = actions.filter((a) => a.kind === "relocate");
+    targetDirectories.value = new Map(actions
+      .filter((a) => a.kind === "ensure_dir" || a.kind === "move_and_rename_dir")
+      .map((a) => [`ref:${a.id}`, a]));
+    targetRoot.value = plan?.target_root_id || "";
     skipped.value = plan?.skipped ?? [];
     const rawNeeds = plan?.diagnostics?.needs_match;
     needsMatch.value = Array.isArray(rawNeeds)
@@ -330,6 +351,9 @@ export function useOrganizePlanPreview() {
             action?.metadata?.classification_applied === true &&
             action?.metadata?.classification_matched !== true,
         ),
+        targetRelativePath: targetRoot.value && g.actions[0]
+          ? workPathFromRefs(g.actions[0], targetDirectories.value, targetRoot.value)
+          : "",
         dirAction: g.dirAction,
         hasConflict: [g.dirAction, ...g.actions].some(
           (action) => action?.status === "skipped" && action?.metadata?.target_name_conflict === true,
