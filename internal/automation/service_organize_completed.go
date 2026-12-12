@@ -29,5 +29,12 @@ func matchesOrganizeCompleted(rule *domain.AutomationRule, event eventbus.MediaO
 		return false
 	}
 	params := parseOrganizeActionParams(decodeMap(rule.TriggerConfig))
-	return params.taskID == event.TaskID && evaluateOrganizeAction(event.Summary, params.maxRiskPercent, true).success
+	if params.taskID != event.TaskID {
+		return false
+	}
+	// 「整理完成」触发允许部分失败：成功部分仍要驱动联动，
+	// 失败/异常比例由规则里的 maxRiskPercent 约束（risk 公式本身已含 failed）。
+	outcome := evaluateOrganizeAction(event.Summary, params.maxRiskPercent, true)
+	stopped, _ := event.Summary["stopped"].(bool)
+	return !stopped && outcome.riskPercent <= float64(outcome.maxRiskPercent)
 }
