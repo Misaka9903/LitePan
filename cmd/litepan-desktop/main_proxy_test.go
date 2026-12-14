@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func TestSkipProxyHost(t *testing.T) {
@@ -38,12 +37,10 @@ func TestSkipProxyHost(t *testing.T) {
 
 func TestDynamicProxyFollowsRegistry(t *testing.T) {
 	oldRead := readSystemProxy
-	oldTTL := proxyCacheTTL
-	defer func() { readSystemProxy = oldRead; proxyCacheTTL = oldTTL }()
+	defer func() { readSystemProxy = oldRead }()
 	for _, k := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"} {
 		t.Setenv(k, "")
 	}
-	proxyCacheTTL = 10 * time.Millisecond
 
 	var enabled atomic.Bool
 	readSystemProxy = func() (string, string, bool) {
@@ -62,17 +59,14 @@ func TestDynamicProxyFollowsRegistry(t *testing.T) {
 		t.Fatalf("代理未开启时应直连，got %v err %v", p, err)
 	}
 	enabled.Store(true)
-	time.Sleep(2 * proxyCacheTTL)
-	p, err := fn(req("https", "api.themoviedb.org"))
-	if err != nil || p == nil || p.String() != "http://127.0.0.1:28541" {
-		t.Fatalf("代理开启后应走代理，got %v err %v", p, err)
+	if p, err := fn(req("https", "api.themoviedb.org")); err != nil || p == nil || p.String() != "http://127.0.0.1:28541" {
+		t.Fatalf("代理开启后应立即走代理，got %v err %v", p, err)
 	}
 	if p, _ := fn(req("https", "localhost")); p != nil {
 		t.Fatalf("localhost 应直连，got %v", p)
 	}
 	enabled.Store(false)
-	time.Sleep(2 * proxyCacheTTL)
 	if p, _ := fn(req("https", "api.themoviedb.org")); p != nil {
-		t.Fatalf("代理关闭后应直连，got %v", p)
+		t.Fatalf("代理关闭后应立即直连，got %v", p)
 	}
 }

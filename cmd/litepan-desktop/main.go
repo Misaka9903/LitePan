@@ -21,7 +21,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unsafe"
 
@@ -101,7 +100,7 @@ func main() {
 //
 // 旧实现只在进程启动瞬间读一次注册表并写死环境变量：代理软件（Clash/FlClash）
 // 比 LitePan 晚启动时，LitePan 会整场按直连运行，TMDB 等需要代理的请求全部超时。
-// 现在改为每个请求判断（5 秒缓存）：代理软件先启动、后启动、运行中开关系统代理，
+// 现在改为每个请求判断：代理软件先启动、后启动、运行中开关系统代理，
 // LitePan 都能跟随。进程环境变量显式配置 HTTP_PROXY/HTTPS_PROXY 时仍以环境变量为准。
 func installSystemProxy() {
 	tr, ok := http.DefaultTransport.(*http.Transport)
@@ -111,33 +110,20 @@ func installSystemProxy() {
 	tr.Proxy = dynamicProxyFunc()
 }
 
-// proxyCacheTTL 控制动态代理判定结果的缓存时长，避免每个请求都读注册表。
-// 注册表读取约 10 微秒，这个值只影响"系统代理变化后多久生效"。
-var proxyCacheTTL = 5 * time.Second
-
 // readSystemProxy 读取当前用户的 WinINET 代理设置，测试中可替换。
 var readSystemProxy = systemProxyFromRegistry
 
 // dynamicProxyFunc 返回 http.Transport.Proxy 使用的动态代理函数。
+// 每个请求读取一次注册表（约 10 微秒），系统代理开关立即生效。
 func dynamicProxyFunc() func(*http.Request) (*url.URL, error) {
 	if os.Getenv("HTTP_PROXY") != "" || os.Getenv("HTTPS_PROXY") != "" {
 		return http.ProxyFromEnvironment // 用户显式配置了环境变量，尊重他的选择
 	}
-	var mu sync.Mutex
-	var httpAddr, httpsAddr string
-	var cached bool
-	var fetchedAt time.Time
 	return func(req *http.Request) (*url.URL, error) {
 		if skipProxyHost(req.URL.Hostname()) {
 			return nil, nil
 		}
-		mu.Lock()
-		if !cached || time.Since(fetchedAt) >= proxyCacheTTL {
-			httpAddr, httpsAddr, cached = readSystemProxy()
-			fetchedAt = time.Now()
-		}
-		h, s, ok := httpAddr, httpsAddr, cached
-		mu.Unlock()
+		h, s, ok := readSystemProxy()
 		if !ok {
 			return nil, nil
 		}
