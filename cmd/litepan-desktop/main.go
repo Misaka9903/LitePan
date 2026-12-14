@@ -159,17 +159,27 @@ func dynamicProxyFunc() func(*http.Request) (*url.URL, error) {
 	}
 }
 
-// skipProxyHost 让回环与内网地址直连，避免代理软件收到无法处理的请求。
+// skipProxyHost 让回环、内网地址与局域网主机名直连，避免代理软件收到无法处理的请求。
 func skipProxyHost(host string) bool {
 	host = strings.TrimSpace(host)
 	if host == "" || strings.EqualFold(host, "localhost") {
 		return true
 	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return false
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
 	}
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
+	// 局域网主机名：单标签主机名（nas、emby）与 mDNS/内网后缀，
+	// 与 Windows「跳过以下地址」里常见的 *.local 等保持一致。
+	if !strings.Contains(host, ".") {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSuffix(host, "."))
+	for _, suffix := range []string{".local", ".lan", ".home", ".internal", ".home.arpa"} {
+		if strings.HasSuffix(lower, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 // startupProxyLabel 只用于启动日志展示当前生效的代理；实际代理由 dynamicProxyFunc 决定。

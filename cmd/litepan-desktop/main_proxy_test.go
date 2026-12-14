@@ -22,6 +22,12 @@ func TestSkipProxyHost(t *testing.T) {
 		"172.16.0.1":         true,
 		"api.themoviedb.org": false,
 		"192.169.1.1":        false,
+		"nas":                true,
+		"emby.lan":           true,
+		"nas.local":          true,
+		"media.home":         true,
+		"::ffff:192.168.1.1": true,
+		"example.com":        false,
 	}
 	for host, want := range cases {
 		if got := skipProxyHost(host); got != want {
