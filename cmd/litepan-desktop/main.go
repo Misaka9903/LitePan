@@ -15,11 +15,13 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -60,8 +62,11 @@ type options struct {
 var restartRequested bool
 
 func main() {
-	// 必须在任何 HTTP 请求之前：Go 只认 HTTP_PROXY 环境变量，不读系统代理注册表。
-	proxy := applySystemProxy()
+	// 必须在任何 HTTP 请求之前：给默认 Transport 装上"动态系统代理"。
+	// Go 的 http.ProxyFromEnvironment 只认进程环境变量，完全不看 WinINET 注册表，
+	// 所以 Clash/FlClash 这类"系统代理"默认对 LitePan 无效。
+	installSystemProxy()
+	proxy := startupProxyLabel()
 
 	opts := parseFlags()
 
@@ -92,25 +97,93 @@ func main() {
 	os.Exit(code)
 }
 
-// applySystemProxy 把 Windows 系统代理翻译成进程级环境变量。
-// Go 的 http.ProxyFromEnvironment 只读 HTTP_PROXY/HTTPS_PROXY，完全不看
-// WinINET 的注册表设置，所以 Clash 这类"系统代理"默认对 LitePan 无效。
-// 返回实际生效的代理地址（空表示直连），仅用于写日志。
-func applySystemProxy() string {
-	if os.Getenv("HTTP_PROXY") != "" || os.Getenv("HTTPS_PROXY") != "" {
-		return "" // 用户显式配了环境变量，尊重他的选择
-	}
-	httpProxy, httpsProxy, ok := systemProxyFromRegistry()
+// installSystemProxy 给默认 Transport 装上"动态系统代理"。
+//
+// 旧实现只在进程启动瞬间读一次注册表并写死环境变量：代理软件（Clash/FlClash）
+// 比 LitePan 晚启动时，LitePan 会整场按直连运行，TMDB 等需要代理的请求全部超时。
+// 现在改为每个请求判断（5 秒缓存）：代理软件先启动、后启动、运行中开关系统代理，
+// LitePan 都能跟随。进程环境变量显式配置 HTTP_PROXY/HTTPS_PROXY 时仍以环境变量为准。
+func installSystemProxy() {
+	tr, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
-		return ""
+		return
 	}
-	_ = os.Setenv("HTTP_PROXY", httpProxy)
-	_ = os.Setenv("HTTPS_PROXY", httpsProxy)
-	if os.Getenv("NO_PROXY") == "" {
-		// 内网与回环直连；Go 本身也会跳过 localhost/loopback，这里只是补齐内网段。
-		_ = os.Setenv("NO_PROXY", "localhost,127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16")
+	tr.Proxy = dynamicProxyFunc()
+}
+
+// proxyCacheTTL 控制动态代理判定结果的缓存时长，避免每个请求都读注册表。
+// 注册表读取约 10 微秒，这个值只影响"系统代理变化后多久生效"。
+var proxyCacheTTL = 5 * time.Second
+
+// readSystemProxy 读取当前用户的 WinINET 代理设置，测试中可替换。
+var readSystemProxy = systemProxyFromRegistry
+
+// dynamicProxyFunc 返回 http.Transport.Proxy 使用的动态代理函数。
+func dynamicProxyFunc() func(*http.Request) (*url.URL, error) {
+	if os.Getenv("HTTP_PROXY") != "" || os.Getenv("HTTPS_PROXY") != "" {
+		return http.ProxyFromEnvironment // 用户显式配置了环境变量，尊重他的选择
 	}
-	return httpProxy
+	var mu sync.Mutex
+	var httpAddr, httpsAddr string
+	var cached bool
+	var fetchedAt time.Time
+	return func(req *http.Request) (*url.URL, error) {
+		if skipProxyHost(req.URL.Hostname()) {
+			return nil, nil
+		}
+		mu.Lock()
+		if !cached || time.Since(fetchedAt) >= proxyCacheTTL {
+			httpAddr, httpsAddr, cached = readSystemProxy()
+			fetchedAt = time.Now()
+		}
+		h, s, ok := httpAddr, httpsAddr, cached
+		mu.Unlock()
+		if !ok {
+			return nil, nil
+		}
+		addr := h
+		if req.URL.Scheme == "https" {
+			addr = s
+		}
+		if addr == "" {
+			addr = h
+		}
+		if addr == "" {
+			return nil, nil
+		}
+		u, err := url.Parse(addr)
+		if err != nil {
+			return nil, nil
+		}
+		return u, nil
+	}
+}
+
+// skipProxyHost 让回环与内网地址直连，避免代理软件收到无法处理的请求。
+func skipProxyHost(host string) bool {
+	host = strings.TrimSpace(host)
+	if host == "" || strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
+}
+
+// startupProxyLabel 只用于启动日志展示当前生效的代理；实际代理由 dynamicProxyFunc 决定。
+func startupProxyLabel() string {
+	if v := strings.TrimSpace(os.Getenv("HTTPS_PROXY")); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(os.Getenv("HTTP_PROXY")); v != "" {
+		return v
+	}
+	if h, _, ok := readSystemProxy(); ok {
+		return h
+	}
+	return ""
 }
 
 // fillFromSettings 用数据库里的桌面版设置补齐没有被命令行覆盖的项。
@@ -370,7 +443,7 @@ func run(o options, proxy string) int {
 		return 1
 	}
 	if proxy != "" {
-		logs.Root().Info("使用 Windows 系统代理", "proxy", proxy)
+		logs.Root().Info("使用 Windows 系统代理（动态跟随）", "proxy", proxy)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
